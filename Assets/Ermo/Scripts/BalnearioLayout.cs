@@ -19,6 +19,7 @@ namespace Ermo
             public float shallowDepth = PoolDepth;
             public bool hasShallowShelf;
             public int shape;
+            public int exitEdge = 16;
             public readonly List<Vector2> outline = new List<Vector2>();
             public float Surface => deck-.22f;
             public float Floor => deck-depth;
@@ -101,17 +102,19 @@ namespace Ermo
                 foreach (Pool pool in pools)
                 {
                     float other = Mathf.Max(pool.size.x,pool.size.y)*1.16f;
+                    Vector2 poolExit = EdgeMidpoint(pool,pool.exitEdge);
+                    Vector2 candidateExit = EdgeMidpoint(candidate,candidate.exitEdge);
                     if (!PoolsClear(candidate,pool,8) ||
-                        SegmentDistance(center,pool.outline[16],new Vector2(pool.outline[16].x,66)) < radius+3 ||
-                        SegmentDistance(pool.center,candidate.outline[16],new Vector2(candidate.outline[16].x,66)) < other+3) valid = false;
+                        SegmentDistance(center,poolExit,new Vector2(poolExit.x,66)) < radius+3 ||
+                        SegmentDistance(pool.center,candidateExit,new Vector2(candidateExit.x,66)) < other+3) valid = false;
                 }
                 if (valid) pools.Add(candidate);
             }
             AssignDepths();
-            // Every pool gets a north exit spur into the shared, continuous promenade network.
+            // Every pool gets a north exit spur from the flat wall chosen for its ladder.
             foreach (Pool pool in pools)
             {
-                Vector2 edge = pool.outline[16]; var path = new List<Vector2>();
+                Vector2 edge = EdgeMidpoint(pool,pool.exitEdge); var path = new List<Vector2>();
                 float end = HorizontalRoad(edge.x);
                 for (int i = 0; i <= 16; i++)
                 {
@@ -209,7 +212,53 @@ namespace Ermo
                 float r = shape == 0 ? 1+.09f*Mathf.Cos(2*a+phase)-.35f*Mathf.Exp(-bend*bend/.5f) : 1;
                 pool.outline.Add(center+new Vector2(x*size.x,z*size.y)*r);
             }
+            pool.exitEdge = BestExitEdge(pool);
             return pool;
+        }
+        // Pick a nearly straight, convex edge on the north side. Organic pools can
+        // have a dent near the old fixed index, which made the ladder sit crooked
+        // and away from the wall; this keeps its frame flush with a real wall face.
+        public static int BestExitEdge(Pool pool)
+        {
+            int count = pool.outline.Count;
+            if (count < 8) return 0;
+            int best = Mathf.Min(16,count-1);
+            float bestScore = float.NegativeInfinity;
+            int first = Mathf.Max(0,count/8), last = Mathf.Min(count-1,count*3/8);
+            for (int i = first; i <= last; i++)
+            {
+                Vector2 a = pool.outline[i], b = pool.outline[(i+1)%count], c = pool.outline[(i+2)%count];
+                Vector2 e0 = b-a, e1 = c-b;
+                float l0 = e0.magnitude, l1 = e1.magnitude;
+                if (l0 < .20f || l1 < .20f) continue;
+                Vector2 t0 = e0/l0, t1 = e1/l1;
+                float straight = Vector2.Dot(t0,t1);
+                float turn = t0.x*t1.y-t0.y*t1.x;
+                if (straight < .50f || turn < -.01f) continue; // skip corners and concave dents
+                Vector2 outward = new Vector2(t0.y,-t0.x);
+                if (Vector2.Dot(outward,a-pool.center) < 0) outward = -outward;
+                if (outward.y < .15f) continue;
+                float score = straight*3f + outward.y*2f + Mathf.Min(l0,.8f)*.5f - Mathf.Abs(i-count*2/8)*.02f;
+                if (score <= bestScore) continue;
+                bestScore = score; best = i;
+            }
+            return best;
+        }
+        public static Vector2 EdgeMidpoint(Pool pool, int edge)
+        {
+            int count = pool.outline.Count;
+            edge = ((edge%count)+count)%count;
+            return (pool.outline[edge]+pool.outline[(edge+1)%count])*.5f;
+        }
+        public static Vector2 OutwardNormal(Pool pool, int edge)
+        {
+            int count = pool.outline.Count;
+            edge = ((edge%count)+count)%count;
+            Vector2 a = pool.outline[edge], b = pool.outline[(edge+1)%count];
+            Vector2 tangent = (b-a).normalized;
+            Vector2 outward = new Vector2(tangent.y,-tangent.x);
+            if (Vector2.Dot(outward,a-pool.center) < 0) outward = -outward;
+            return outward;
         }
         private static bool PoolsClear(Pool a, Pool b, float gap)
         {

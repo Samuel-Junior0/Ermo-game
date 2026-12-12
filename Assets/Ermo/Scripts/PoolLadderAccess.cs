@@ -9,7 +9,7 @@ namespace Ermo
     {
         public static readonly List<PoolLadderAccess> Live = new List<PoolLadderAccess>();
         public float RimHeight { get; private set; } = .77f;
-        public float RungOffset = .44f, DeckOffset = .78f;
+        public float RungOffset = .30f, DeckOffset = .78f;
         public float[] StepHeights { get; private set; } = new float[0];
 
         public void Initialize(float rimHeight, float[] steps = null)

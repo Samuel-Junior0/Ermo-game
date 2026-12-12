@@ -34,6 +34,12 @@ namespace Ermo.Editor
                     if (pool.depth >= 2.2f) deepPools = true;
                     if (pool.depth <= 1.0f) shallowPools = true;
                     if (pool.hasShallowShelf) Require(pool.shallowDepth < pool.depth-.25f,"Wading shelf is not shallower than the basin.");
+                    Vector2 exitNormal = BalnearioLayout.OutwardNormal(pool,pool.exitEdge);
+                    Require(exitNormal.y > .1f,"Pool ladder exit does not face the promenade.");
+                    int count = pool.outline.Count;
+                    Vector2 e0 = pool.outline[(pool.exitEdge+1)%count]-pool.outline[pool.exitEdge];
+                    Vector2 e1 = pool.outline[(pool.exitEdge+2)%count]-pool.outline[(pool.exitEdge+1)%count];
+                    Require(Vector2.Dot(e0.normalized,e1.normalized) > .45f,"Pool ladder exit is on a curved corner, not a flat wall.");
                 }
                 Require(a.pools.Count >= 2 && a.sites.Count > 30,"Missing arrival pools or decoration.");
                 Require(a.sites.Count == b.sites.Count,"Seed changed the site count.");

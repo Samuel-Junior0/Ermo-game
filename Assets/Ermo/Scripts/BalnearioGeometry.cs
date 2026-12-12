@@ -19,6 +19,10 @@ namespace Ermo
         private readonly List<Vector2> radioPositions = new List<Vector2>();
         private const float RadioMinDistance = 20f;
         private const float PoolLadderScale = .22f;
+        // Push the visual ladder toward the coping so its treads hug the wall.
+        private const float PoolLadderWallOffset = -.22f;
+        // Keep the ladder raised above the coping/deck instead of sunk into it.
+        private const float PoolLadderLift = .10f;
         // Tread heights below the deck, measured on the supplied Blender model.
         private static readonly float[] PoolLadderTreadDrops = { .55f, .286f, .022f };
         public BalnearioGeometry(Transform parent, BalnearioLayout plan, List<Object> resources,
@@ -335,7 +339,10 @@ namespace Ermo
         }
         private void BuildPoolLadder(BalnearioLayout.Pool pool)
         {
-            Vector2 edge = pool.outline[16], inward = (pool.center-edge).normalized;
+            // Anchor on the middle of a straight wall face, using that face's
+            // normal instead of the radial direction, so the ladder sits flush.
+            Vector2 edge = BalnearioLayout.EdgeMidpoint(pool,pool.exitEdge);
+            Vector2 inward = -BalnearioLayout.OutwardNormal(pool,pool.exitEdge);
             var ladder = Group("Pool ladder",At(edge,pool.Floor),Mathf.Atan2(inward.x,inward.y)*Mathf.Rad2Deg);
             if (poolLadderModel != null)
             {
@@ -343,7 +350,7 @@ namespace Ermo
                 // imported model's treads sit on -X, which must face pool +Z.
                 var model = Object.Instantiate(poolLadderModel,ladder,false);
                 model.name = "Moulded pool ladder — metal / plastic";
-                model.transform.localPosition = new Vector3(0,pool.depth,0);
+                model.transform.localPosition = new Vector3(0,pool.depth+PoolLadderLift,PoolLadderWallOffset);
                 model.transform.localRotation = Quaternion.Euler(0,-90,0);
                 model.transform.localScale = Vector3.one*PoolLadderScale;
                 foreach (var renderer in model.GetComponentsInChildren<MeshRenderer>())
@@ -373,7 +380,7 @@ namespace Ermo
                 }
             }
             var treads = new float[PoolLadderTreadDrops.Length];
-            for (int i = 0; i < treads.Length; i++) treads[i] = pool.depth-PoolLadderTreadDrops[i];
+            for (int i = 0; i < treads.Length; i++) treads[i] = pool.depth+PoolLadderLift-PoolLadderTreadDrops[i];
             ladder.gameObject.AddComponent<PoolLadderAccess>().Initialize(pool.depth,treads);
         }
         private void Fence(Vector3 a, Vector3 b)
