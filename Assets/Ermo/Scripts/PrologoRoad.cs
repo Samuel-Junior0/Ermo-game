@@ -30,6 +30,8 @@ namespace Ermo
         private EstacaoAssets art;
         private float speed, targetSpeed;
         private bool visible;
+        private static GameObject houseModel;
+        private static bool houseModelLoaded;
 
         public void Build(EstacaoAssets assets, RodoviariaSignage signs)
         {
@@ -70,8 +72,9 @@ namespace Ermo
         {
             var parent = segment.root;
             var grass = art.Tiled(art.Grass, "road grass", 190, 64, 7);
+            var asphalt = art.Tiled(art.RoadAsphalt, "road asphalt", 9, 64, 3);
             Box("Campo", parent, World(segment, 0f, -.25f, 32f), new Vector3(190f, .2f, 64f), grass, false, false);
-            Box("Asfalto", parent, World(segment, RoadX, .02f, 32f), new Vector3(9f, .09f, 64f), art.RoadAsphalt, false, false);
+            Box("Asfalto", parent, World(segment, RoadX, .02f, 32f), new Vector3(9f, .09f, 64f), asphalt, false, false);
             Box("Acostamento esquerdo", parent, World(segment, -12.4f, .02f, 32f),
                 new Vector3(1.8f, .06f, 64f), art.RoadShoulder, false, false);
             Box("Acostamento direito", parent, World(segment, -1.6f, .02f, 32f),
@@ -82,7 +85,7 @@ namespace Ermo
                 new Vector3(.12f, .02f, 64f), art.RoadLine, false, false);
             for (float z = 3f; z < 64f; z += 8f)
                 Box("Faixa central", parent, World(segment, RoadX, .08f, z),
-                    new Vector3(.14f, .02f, 3.6f), art.RoadLine, false, false);
+                    new Vector3(.14f, .02f, 3.6f), art.RoadCenter, false, false);
 
             // Wire fences follow the whole road on both sides.
             for (float z = 0f; z <= 64f; z += 8f)
@@ -189,34 +192,56 @@ namespace Ermo
 
         private void House(Transform parent, Vector3 origin, float yaw, float scale)
         {
+            if (!houseModelLoaded)
+            {
+                houseModel = Resources.Load<GameObject>("Ermo/casa_alpende_1");
+                houseModelLoaded = true;
+            }
+
             var root = new GameObject("Casa");
             root.transform.SetParent(parent, false);
             root.transform.position = origin;
             root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-            root.transform.localScale = Vector3.one * scale;
+            root.transform.localScale = Vector3.one * (.45f * scale);
+            if (houseModel == null)
+            {
+                Debug.LogWarning("Prólogo: modelo casa_alpende_1 ausente em Resources/Ermo.");
+                return;
+            }
+
+            var instance = UnityEngine.Object.Instantiate(houseModel, root.transform, false);
+            instance.name = "Casa Alpende 1";
+            instance.transform.localPosition = Vector3.zero;
+            instance.transform.localRotation = Quaternion.identity;
+
+            var renderers = instance.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) return;
+
+            // The veranda and its roof stick out past the body on one side;
+            // the bounds tell which, so the porch faces the road after the
+            // importer has mirrored the model whichever way it does.
+            var bounds = WorldBounds(renderers);
+            if (root.transform.InverseTransformPoint(bounds.center).x < -.5f)
+                instance.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
 
             var wall = art.Tiled(art.HouseWall, "road house wall", 6, 3, 3);
             var roof = art.Tiled(art.HouseRoof, "road house roof", 6.5f, 3, 2);
-            LocalBox("Corpo", root.transform, new Vector3(0f, 1.5f, 0f), new Vector3(6f, 3f, 5f),
-                wall, false, true);
-            LocalBox("Fundação", root.transform, new Vector3(0f, .12f, 0f), new Vector3(6.3f, .24f, 5.3f),
-                art.RoadShoulder, false, false);
+            bounds = WorldBounds(renderers);
+            float span = Mathf.Max(.01f, bounds.size.y);
+            foreach (var renderer in renderers)
+            {
+                float height = (renderer.bounds.center.y - bounds.min.y) / span;
+                renderer.sharedMaterial = height > .62f ? roof : wall;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = true;
+            }
+        }
 
-            var roofLeft = LocalBox("Telhado", root.transform, new Vector3(0f, 3.28f, -1.18f),
-                new Vector3(6.5f, .18f, 3.05f), roof, false, true);
-            roofLeft.transform.localRotation = Quaternion.Euler(-24f, 0f, 0f);
-            var roofRight = LocalBox("Telhado", root.transform, new Vector3(0f, 3.28f, 1.18f),
-                new Vector3(6.5f, .18f, 3.05f), roof, false, true);
-            roofRight.transform.localRotation = Quaternion.Euler(24f, 0f, 0f);
-
-            LocalBox("Porta", root.transform, new Vector3(3.02f, 1.02f, .2f), new Vector3(.08f, 2.04f, 1.1f),
-                art.HouseDoor, false, false);
-            LocalBox("Janela", root.transform, new Vector3(3.02f, 1.62f, -1.35f), new Vector3(.08f, 1f, .9f),
-                art.Dark, false, false);
-            LocalBox("Janela", root.transform, new Vector3(3.02f, 1.62f, 1.6f), new Vector3(.08f, 1f, .9f),
-                art.Dark, false, false);
-            LocalBox("Brisa", root.transform, new Vector3(3.9f, .15f, .2f), new Vector3(1.4f, .3f, 1.6f),
-                art.Concrete, false, false);
+        private static Bounds WorldBounds(Renderer[] renderers)
+        {
+            var bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
+            return bounds;
         }
 
         private void Tree(Transform parent, Vector3 origin, float scale)

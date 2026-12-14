@@ -56,13 +56,15 @@ namespace Ermo
                 grass, true, false);
             // The access street just outside the glazed entrance.
             geo.Box("Rua da entrada", new Vector3(0f, -.12f, -46f), new Vector3(54f, .12f, 20f),
-                Art.RoadAsphalt, true, false);
+                Art.Tiled(Art.RoadAsphalt, "street asphalt", 54, 20, 4), true, false);
         }
 
         private void BuildHall()
         {
             var hallFloor = Art.Tiled(Art.FloorHall, "hall floor", 44, 58, 3);
-            var wall = Art.Tiled(Art.Wall, "hall walls", 58, 8.6f, 4f);
+            // One photo height per wall puts the painted wainscot at the floor
+            // instead of repeating it up the wall.
+            var wall = Art.Tiled(Art.Wall, "hall walls", 58, 8.6f, 8.6f);
             var band = Art.Tiled(Art.WallBand, "hall band", 58, 1.1f, 2f);
             geo.Box("Piso do saguão", new Vector3(0f, -.08f, -3f), new Vector3(44f, .16f, 58f), hallFloor);
 
@@ -110,7 +112,7 @@ namespace Ermo
 
         private void BuildMezzanine()
         {
-            var floor = Art.Tiled(Art.FloorHall, "mezzanine", 7, 36, 3);
+            var floor = Art.Tiled(Art.MezzanineFloor, "mezzanine", 7, 36, 2);
             geo.Box("Mezanino", new Vector3(-18.5f, 4.4f, -14f), new Vector3(7f, .35f, 36f), floor);
             for (int z = -28; z <= 0; z += 8)
                 geo.Box("Coluna do mezanino", new Vector3(-15.4f, 2.2f, z), new Vector3(.36f, 4.4f, .36f), Art.Concrete);
@@ -268,13 +270,16 @@ namespace Ermo
         {
             var floor = Art.Tiled(Art.FloorPlatform, "platform floor", 32, 50, 3);
             geo.Box("Piso da plataforma", new Vector3(0f, -.08f, 51f), new Vector3(32f, .16f, 50f), floor);
-            geo.Box("Faixa tátil", new Vector3(-2.9f, .035f, 51f), new Vector3(.42f, .07f, 50f), Art.SafetyYellow, false, false);
-            geo.Box("Guia da plataforma", new Vector3(-3.55f, .08f, 51f), new Vector3(.3f, .16f, 50f), Art.Concrete, false);
+            var tactile = Art.Tiled(Art.Tactile, "tactile strip", .42f, 50f, .84f);
+            geo.Box("Faixa tátil", new Vector3(-2.9f, .035f, 51f), new Vector3(.42f, .07f, 50f), tactile, false, false);
+            geo.Box("Guia da plataforma", new Vector3(-3.55f, .08f, 51f), new Vector3(.3f, .16f, 50f),
+                Art.PlatformCurb, false);
 
             // The canopy: a flat corrugated roof over a line of concrete columns.
             var roof = Art.Tiled(Art.Base.Roof, "platform roof", 24, 50, 3);
-            geo.Box("Cobertura da plataforma", new Vector3(0f, 5.4f, 51f), new Vector3(24f, .22f, 50f), roof, false);
-            geo.Box("Testeira sul", new Vector3(0f, 5.12f, 26.3f), new Vector3(24f, .5f, .16f), Art.SignalMetal, false);
+            geo.Box("Cobertura da plataforma", new Vector3(0f, 5.4f, 51.15f), new Vector3(24f, .22f, 49.7f),
+                roof, false);
+            geo.Box("Testeira sul", new Vector3(0f, 5.12f, 26.55f), new Vector3(24f, .5f, .16f), Art.SignalMetal, false);
             geo.Box("Testeira norte", new Vector3(0f, 5.12f, 75.7f), new Vector3(24f, .5f, .16f), Art.SignalMetal, false);
             for (int z = 30; z <= 70; z += 12)
             {
@@ -296,17 +301,25 @@ namespace Ermo
 
         private void BuildBusExterior()
         {
-            busExterior = Art.Base.Place("Onibus", models,
-                new Vector3(-7f, 0f, BusCenterZ), Vector3.forward, 0f, 0f);
+            // Kept outside the station root: during the road sequence the
+            // station is hidden but the bus (and its real cabin) has to stay.
+            busExterior = Art.Base.Place("Onibus", transform,
+                new Vector3(-7.6f, 0f, BusCenterZ), Vector3.forward, 0f, 0f);
             if (busExterior == null)
             {
                 Debug.LogWarning("Prólogo: modelo Onibus ausente em Resources/Ermo/Rodoviaria/Modelos.");
                 return;
             }
             var busSigns = busExterior.transform;
-            Signs.Plate(busSigns, "Letreiro ERMO", "ERMO", new Vector3(-7f, 2.55f, BusCenterZ + 5.78f),
+            // Place() already attached the separate door on its hinge; the
+            // cutscene only needs to swing it.
+            busDoor = busExterior.GetComponentInChildren<BusDoor>();
+            var door = busDoor != null ? busDoor.Door : null;
+
+            Signs.Plate(busSigns, "Letreiro ERMO", "ERMO", new Vector3(-7.6f, 2.55f, BusCenterZ + 5.52f),
                 Vector3.forward, .42f, new Color(.98f, .88f, .58f), new Color(.06f, .06f, .06f), true, 2.4f);
-            Signs.Plate(busSigns, "Destino na porta", "ERMO\n14:40", new Vector3(-5.66f, 2.25f, BusCenterZ + 4.85f),
+            Signs.Plate(door != null ? door : busSigns, "Destino na porta", "ERMO\n14:40",
+                new Vector3(-5.86f, 1.9f, BusCenterZ + 4.2f),
                 Vector3.right, .34f, new Color(.96f, .88f, .60f), new Color(.05f, .05f, .05f), true, 2f);
         }
 

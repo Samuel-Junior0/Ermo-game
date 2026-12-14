@@ -20,10 +20,10 @@ namespace Ermo
 
             // A wide pale road cutting the field, visible from directly below.
             LocalBox("Estrada suspensa", upper, new Vector3(0f, -.02f, 30f),
-                new Vector3(7f, .04f, 230f), Art.RoadAsphalt, false, false);
+                new Vector3(7f, .04f, 230f), Art.Tiled(Art.RoadAsphalt, "upper road", 7, 230, 4), false, false);
             for (float z = -70f; z < 130f; z += 9f)
                 LocalBox("Faixa suspensa", upper, new Vector3(0f, .005f, z),
-                    new Vector3(.16f, .02f, 4f), Art.RoadLine, false, false);
+                    new Vector3(.16f, .02f, 4f), Art.RoadCenter, false, false);
 
             UpperHills();
             UpperHouse(new Vector3(-22f, 0f, -4f), 0f, 1.5f);

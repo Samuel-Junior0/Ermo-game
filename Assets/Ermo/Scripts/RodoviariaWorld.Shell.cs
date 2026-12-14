@@ -364,13 +364,13 @@ namespace Ermo
                     }
                     if (!string.IsNullOrEmpty(destinations[i]))
                         Signs.Plate(row == 1 ? bus.transform : props, "Bus destination", destinations[i],
-                            new Vector3(x, 2.92f, z - 5.68f), Vector3.back, .26f,
+                            new Vector3(x, 2.92f, z - 5.48f), Vector3.back, .26f,
                             new Color(1f, .72f, .18f), new Color(.03f, .03f, .025f), true, 1.5f);
                     // Bus 23 is the one the restroom note points at; its route
                     // plate sits beside the destination blind.
                     if (row == 0 && i == 1)
                         Signs.Plate(props, "Bus route 23", "23",
-                            new Vector3(x, 2.45f, z - 5.70f), Vector3.back, .22f,
+                            new Vector3(x, 2.45f, z - 5.50f), Vector3.back, .22f,
                             new Color(.92f, .87f, .66f), new Color(.10f, .15f, .13f));
                     if (i == 2 && row == 0)
                     {

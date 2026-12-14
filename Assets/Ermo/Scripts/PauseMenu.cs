@@ -13,6 +13,10 @@ namespace Ermo
         private bool leaving;
         private readonly bool[] tabs = new bool[6];
 
+        // Scripted moments (the opening film, the platform walk) own Esc, so
+        // the pause screen stays closed until they hand control back.
+        public bool Blocked { get; set; }
+
         public static PauseMenu Attach(GameObject host, FirstPersonWalker player, string phase = null)
         {
             if (host == null || player == null) return null;
@@ -31,6 +35,11 @@ namespace Ermo
         {
             if (walker == null) walker = GetComponentInParent<FirstPersonWalker>();
             if (walker == null || Keyboard.current == null) return;
+            if (Blocked)
+            {
+                if (walker.MenuOpen) { walker.MenuOpen = false; FirstPersonWalker.LockCursor(true); }
+                return;
+            }
             var keyboard = Keyboard.current;
             if (!keyboard.escapeKey.wasPressedThisFrame && !keyboard.f1Key.wasPressedThisFrame) return;
 
@@ -43,6 +52,7 @@ namespace Ermo
         private void OnGUI()
         {
             if (walker == null || leaving || (!walker.MenuOpen && !optionsOpen)) return;
+            if (Blocked) return;
 
             MenuSkin.Begin(optionsOpen ? .92f : .80f);
             if (optionsOpen)

@@ -103,13 +103,17 @@ namespace Ermo
             audio = playerObject.AddComponent<PrologoAudio>();
             audio.Initialize(walker, runtimeSettings, world);
 
+            var pauseMenu = PauseMenu.Attach(playerObject, walker, "PRÓLOGO");
+
             sequence = playerObject.AddComponent<PrologoSequence>();
-            sequence.Initialize(walker, world, audio, runtimeSettings);
+            sequence.Initialize(walker, world, audio);
+
+            var cutscene = playerObject.AddComponent<PrologoCutscene>();
+            cutscene.Initialize(walker, world, sequence, audio, pauseMenu);
 
             display = playerObject.AddComponent<PixelDisplay>();
             display.Initialize(walker.View, runtimeSettings, lensShader, outputCamera);
 
-            PauseMenu.Attach(playerObject, walker, "PRÓLOGO");
             ConfigureAtmosphere();
             Debug.Log("PRÓLOGO: estação diurna, ônibus e rodovia prontos.");
         }

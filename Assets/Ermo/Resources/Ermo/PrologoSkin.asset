@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 09351bec256d44b9a142427b2452c88f, type: 3}
+  m_Name: PrologoSkin
+  m_EditorClassIdentifier: 
+  hallFloor: {fileID: 2800000, guid: 895a978fe2fd8a23b86b9fdf00106cd4, type: 3}
+  concreteWall: {fileID: 2800000, guid: 54836a870d9c38c05af6afc3b37a9414, type: 3}
+  asphaltLine: {fileID: 2800000, guid: 74bd46802de5bba17ad93d5f99c8fa9f, type: 3}
+  grass: {fileID: 2800000, guid: 80ecf37d3f752b71788c3ee76c84dabf, type: 3}
+  blueTile: {fileID: 2800000, guid: 5369bc2d05e43475f81168731c48cf6a, type: 3}
+  platformFloor: {fileID: 2800000, guid: 514d8082a8e24756281497260cb11e02, type: 3}
+  bandedWall: {fileID: 2800000, guid: 5bbc72e458cb3ea8a8b8c3226dbab2a0, type: 3}
+  stripedConcrete: {fileID: 2800000, guid: 543b12a701f21bde7bf811b2894e33c7, type: 3}
+  safetyStripes: {fileID: 2800000, guid: 0cbcffb000ca25f6aaefd98c544d96b2, type: 3}
+  darkConcrete: {fileID: 2800000, guid: 32bbd3ed84e35f4229ef8b30c59c6166, type: 3}
+  stainedWall: {fileID: 2800000, guid: e1281c55091fb48d5a8c3cc188ebf4cc, type: 3}
+  lightTile: {fileID: 2800000, guid: d6407c59430a78211a2c50017958f01a, type: 3}
+  darkAsphalt: {fileID: 2800000, guid: 7b9164c0b0e9fe32d9243cd1f4f5d30c, type: 3}
+  wornYellow: {fileID: 2800000, guid: e5d6a8cf20baac3ac84cc14a76031fe8, type: 3}
