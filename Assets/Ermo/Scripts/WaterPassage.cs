@@ -28,9 +28,9 @@ namespace Ermo
         private bool cisternApproach;
         private Vector3 cisternApproachStart;
         private float cisternApproachPitch;
-        private Vector3 soakStart, soakDeep, soakExit;
-        private float soakStartPitch;
-        private bool soakEntered, soakEmerged;
+        private Vector3 soakStart, soakDeep, soakExit, soakExitStart, soakOpening;
+        private float soakStartPitch, soakExitPitch;
+        private bool soakLeaving, soakHoldSet;
         private AudioLowPassFilter breezeFilter;
         private PassageState stateAfterClimb = PassageState.Exploring;
         private float climbHeight, elapsed, entryPitch, sourceYaw;
@@ -376,28 +376,30 @@ namespace Ermo
             return true;
         }
 
-        // Ordinary cisterns are just water: the player goes under, gets wet and
-        // is carried back to the rim without ever leaving the rural phase.
+        // Ordinary cisterns are just water: the player goes in, stays treading
+        // at the surface and climbs out with E whenever they choose.
         public bool BeginCisternSoak(CisternAccess access)
         {
-            if (State != PassageState.Exploring || access == null || access.Special || !(access.IsOpen || access.IsOpening) || !walker.BeginTraversal(true)) return false;
+            if (State != PassageState.Exploring || access == null || access.Special || !(access.IsOpen || access.IsOpening) || !walker.BeginTraversal(false)) return false;
             ladder = null; candidate = null; cisternCandidate = null;
-            State = PassageState.Soaking; elapsed = 0;
+            State = PassageState.Soaking; elapsed = 0; Immersion = 0;
             soakStart = walker.transform.position;
             soakStartPitch = walker.LookPitch;
-            soakDeep = access.DeepPoint;
+            soakDeep = access.TreadPoint;
+            soakOpening = access.OpeningCenter;
             // Return beside the cistern, not over the open hatch, so the player
             // does not fall straight back into the water.
             Vector3 outward = soakStart-access.OpeningCenter; outward.y = 0;
             if (outward.sqrMagnitude < .25f) outward = access.transform.forward;
             outward.Normalize();
             soakExit = access.transform.position+outward*3.2f+Vector3.up*.2f;
-            soakEntered = soakEmerged = false;
+            soakLeaving = soakHoldSet = false;
             Vector3 facing = access.OpeningCenter-walker.transform.position; facing.y = 0;
             if (facing.sqrMagnitude > .01f)
                 sourceYaw = Quaternion.LookRotation(facing).eulerAngles.y;
             else sourceYaw = walker.transform.eulerAngles.y;
             walker.transform.rotation = Quaternion.Euler(0,sourceYaw,0);
+            Effects.SplashIn();
             return true;
         }
 
@@ -407,9 +409,10 @@ namespace Ermo
             float closeness = 0f;
             if (State == PassageState.Exploring)
                 foreach (var access in CisternAccess.Live)
-                    closeness = Mathf.Max(closeness,access.Closeness(walker.View.transform.position));
-            // The breeze already runs through a 4.2 kHz low-pass; the cistern
-            // only takes its highs away in the last few metres around it.
+                    if (access.Special)
+                        closeness = Mathf.Max(closeness,access.Closeness(walker.View.transform.position));
+            // Only the impossible passage takes the breeze's highs away in the
+            // last few metres. Ordinary cisterns leave the meadow untouched.
             float target = Mathf.Lerp(4200f,600f,closeness*closeness);
             breezeFilter.cutoffFrequency = Mathf.MoveTowards(breezeFilter.cutoffFrequency,target,Time.deltaTime*6000f);
         }
@@ -466,40 +469,54 @@ namespace Ermo
 
         private void TickSoak()
         {
-            // Descend, hold under the surface, then rise back to the rim.
-            const float descend = .55f, hold = .95f, rise = 1.72f;
-            if (elapsed < descend)
+            const float descend = .55f, rise = .42f, stepOut = .42f;
+            if (!soakLeaving)
             {
-                float t = Mathf.Clamp01(elapsed/descend), ease = t*t*(3-2*t);
-                walker.SetTraversalPose(Vector3.Lerp(soakStart,soakDeep,ease),
-                    Mathf.Lerp(soakStartPitch,42f,ease),0);
-                Immersion = ease;
-                if (!soakEntered) { soakEntered = true; Effects.Enter(); }
+                if (elapsed < descend)
+                {
+                    float t = Mathf.Clamp01(elapsed/descend), ease = t*t*(3-2*t);
+                    walker.SetTraversalPose(Vector3.Lerp(soakStart,soakDeep,ease),
+                        Mathf.Lerp(soakStartPitch,28f,ease),0);
+                    return;
+                }
+                if (!soakHoldSet)
+                {
+                    // One pose only: afterwards the player may look around while
+                    // the traversal keeps their body at the surface.
+                    soakHoldSet = true;
+                    walker.SetTraversalPose(soakDeep,28f,0);
+                }
+                Effects.KeepWet();
+                if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+                {
+                    soakLeaving = true; elapsed = 0;
+                    soakExitStart = walker.transform.position;
+                    soakExitPitch = walker.LookPitch;
+                    Effects.SplashOut();
+                }
+                return;
             }
-            else if (elapsed < hold)
+
+            // Rise vertically through the hatch, then step onto the apron: the
+            // body never cuts through the concrete wall.
+            Vector3 aboveHatch = soakOpening+Vector3.up*1.15f;
+            if (elapsed < rise)
             {
-                walker.SetTraversalPose(soakDeep,42f,0);
-                Immersion = 1;
+                float t = Mathf.Clamp01(elapsed/rise), ease = t*t*(3-2*t);
+                walker.SetTraversalPose(Vector3.Lerp(soakExitStart,aboveHatch,ease),
+                    Mathf.Lerp(soakExitPitch,-4f,ease),0);
+                return;
             }
-            else if (elapsed < rise)
-            {
-                float t = Mathf.Clamp01((elapsed-hold)/(rise-hold)), ease = t*t*(3-2*t);
-                walker.SetTraversalPose(Vector3.Lerp(soakDeep,soakExit,ease),
-                    Mathf.Lerp(42f,soakStartPitch,ease),0);
-                Immersion = 1-ease;
-                if (ease > .7f && !soakEmerged) { soakEmerged = true; Effects.Emerge(); }
-            }
-            else
-            {
-                Immersion = 0;
-                walker.SetTraversalPose(soakExit,soakStartPitch,0);
-                walker.EndTraversal();
-                State = PassageState.Exploring;
-                previousWaterPosition = walker.transform.position;
-                waterCadence.Reset();
-                Physics.SyncTransforms();
-                soakEntered = soakEmerged = false;
-            }
+            float outT = Mathf.Clamp01((elapsed-rise)/stepOut), outEase = outT*outT*(3-2*outT);
+            walker.SetTraversalPose(Vector3.Lerp(aboveHatch,soakExit,outEase),
+                Mathf.Lerp(-4f,soakStartPitch,outEase),0);
+            if (outT < 1) return;
+            walker.EndTraversal();
+            State = PassageState.Exploring;
+            previousWaterPosition = walker.transform.position;
+            waterCadence.Reset();
+            Physics.SyncTransforms();
+            soakLeaving = soakHoldSet = false;
         }
 
         private void TransferToWaterWorld()
@@ -524,8 +541,15 @@ namespace Ermo
 
         private void OnGUI()
         {
-            if (walker == null || walker.MenuOpen ||
-                (candidate == null && poolCandidate == null && State != PassageState.Climbing)) return;
+            if (walker == null || walker.MenuOpen) return;
+            if (State == PassageState.Soaking)
+            {
+                if (soakLeaving) return;
+                if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
+                GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),"E — sair da cisterna",prompt);
+                return;
+            }
+            if (candidate == null && poolCandidate == null && State != PassageState.Climbing) return;
             if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
             string text = State == PassageState.Climbing
                 ? (poolLadder != null ? "E / W — subir degrau • S — descer • Espaço — soltar" : "W / S subir e descer • E soltar • Espaço saltar")

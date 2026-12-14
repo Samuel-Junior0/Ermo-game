@@ -26,6 +26,16 @@ namespace Ermo
                 return new Vector3(OpeningCenter.x,eye-1.65f,OpeningCenter.z);
             }
         }
+        // Treading pose for ordinary water: the camera stays just above the
+        // surface while the player decides when to climb back out.
+        public Vector3 TreadPoint
+        {
+            get
+            {
+                float feet = wet ? waterSurfaceY-1.52f : OpeningCenter.y-1.2f;
+                return new Vector3(OpeningCenter.x,feet,OpeningCenter.z);
+            }
+        }
         public bool HasWater => wet;
         public bool Special { get; private set; }
         public float WaterSurfaceY => waterSurfaceY;
@@ -77,7 +87,9 @@ namespace Ermo
                 water.dopplerLevel = 0; water.clip = settings.waterfallClip;
                 water.volume = 0;
                 var filter = source.AddComponent<AudioLowPassFilter>();
-                filter.cutoffFrequency = 620f;
+                // Only the passage keeps the hollow, heavily muffled water. An
+                // ordinary cistern sounds like water in a concrete tank.
+                filter.cutoffFrequency = special ? 620f : 2400f;
                 if (Application.isPlaying) water.Play();
             }
 
@@ -182,7 +194,8 @@ namespace Ermo
                     if (water.isPlaying) water.Pause();
                 }
                 else if (!water.isPlaying) water.Play();
-                float target = Mathf.Lerp(.18f,.85f,closeness)*volume;
+                float target = Mathf.Lerp(.14f,.62f,closeness)*volume;
+                if (Special) target = Mathf.Lerp(.18f,.85f,closeness)*volume;
                 if (IsOpen) target *= 1.25f;
                 water.volume = Mathf.MoveTowards(water.volume,target,dt*.9f);
                 water.pitch = Mathf.MoveTowards(water.pitch,IsOpen?.88f:.94f,dt*.2f);

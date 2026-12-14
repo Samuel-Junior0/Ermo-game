@@ -7,7 +7,7 @@ namespace Ermo
     {
         private readonly List<Material> owned = new List<Material>();
         public readonly Material grass, road, plaster, roof, wood, glass, stone, door, dark, white, tank, wire, water, waterUnder, leaf, cisternWater;
-        public readonly Material concreteWhite, cisternMetal, cisternSpecialWater, cisternMosaic, cisternMirage, cisternShadow, cisternLeak;
+        public readonly Material concreteWhite, cisternMetal, cisternSpecialWater, cisternMosaic, cisternMirage, cisternShadow, cisternLeak, cisternDark;
         public readonly WorldSettings Settings;
         public WorldPalette(Shader shader, WorldSettings settings = null)
         {
@@ -59,6 +59,10 @@ namespace Ermo
             cisternShadow = Make(Resources.Load<Shader>("Ermo/CisternShadow"),"Impossible cistern shadow",new Color(.015f,.025f,.04f,.55f));
             cisternShadow.SetColor("_Color",new Color(.015f,.025f,.04f,.55f));
             cisternLeak = Make(Resources.Load<Shader>("Ermo/CisternLeak"),"Blue leak around the hatch",new Color(.30f,.82f,1f));
+            cisternDark = Make(Resources.Load<Shader>("Ermo/CisternDark"),"Dark cistern chamber",Color.white);
+            cisternDark.SetColor("_TopColor",new Color(.10f,.14f,.16f));
+            cisternDark.SetColor("_BottomColor",new Color(.012f,.016f,.020f));
+            cisternDark.SetFloat("_TextureScale",2f);
             grass.SetFloat("_Grass", 1);
             road.SetFloat("_Road", 1);
             if (settings != null)
@@ -80,8 +84,9 @@ namespace Ermo
                 glass.SetColor("_BaseColor",new Color(.68f,.84f,.91f));
                 stone.SetTexture("_MainTex", Resources.Load<Texture2D>("Ermo/stone_ps1"));
                 stone.SetFloat("_TextureScale",1.5f);
-                concreteWhite.SetTexture("_MainTex", settings.plasterTexture);
-                concreteWhite.SetFloat("_TextureScale",2.6f);
+                concreteWhite.SetTexture("_MainTex", Resources.Load<Texture2D>("Ermo/stone_ps1"));
+                concreteWhite.SetFloat("_TextureScale",1.5f);
+                cisternDark.SetTexture("_MainTex", Resources.Load<Texture2D>("Ermo/stone_ps1"));
                 foreach (var material in owned)
                     if (material != grass && material != road && material != water && material != waterUnder) material.SetFloat("_Wobble",settings.vertexWobble);
             }
@@ -1002,10 +1007,9 @@ namespace Ermo
             }
             else wet = false;
 
-            // The dark chamber reuses the same room-lighting terms as the houses.
-            // Only the shell is cloned; the lid and water stay as authored.
-            var interior = root.gameObject.AddComponent<CisternInteriorLighting>();
-            interior.Initialize(p.concreteWhite,InteriorBounds(root,body));
+            // A separate dark liner gives the tank its sealed interior without
+            // touching the exterior concrete material at all.
+            BuildCisternLiner(root,opening,waterY,wet,waterRenderer,lidRenderer,p.cisternDark);
 
             if (special)
             {
@@ -1036,20 +1040,54 @@ namespace Ermo
             return roll < (uint)Mathf.RoundToInt(Mathf.Clamp01(chance)*1000f);
         }
 
-        private static Bounds InteriorBounds(Transform root, Transform body)
+        // An open dark cylinder just inside the tank shell. It stops above the
+        // water so the surface and (on the passage) the mosaic stay visible.
+        private static void BuildCisternLiner(Transform root, Vector3 opening, float waterY, bool wet,
+            Renderer waterRenderer, Renderer lidRenderer, Material material)
         {
-            var renderer = body.GetComponent<Renderer>() ?? body.GetComponentInChildren<Renderer>();
-            if (renderer == null) return new Bounds(Vector3.zero,Vector3.one*2);
-            Bounds source = renderer.localBounds;
-            Matrix4x4 matrix = root.worldToLocalMatrix*renderer.transform.localToWorldMatrix;
-            Bounds result = new Bounds(matrix.MultiplyPoint3x4(source.center),Vector3.zero);
-            for (int i = 0; i < 8; i++)
+            float scale = Mathf.Max(.001f,root.lossyScale.x);
+            float bottomRadius;
+            if (wet && waterRenderer != null)
+                bottomRadius = Mathf.Min(waterRenderer.bounds.extents.x,waterRenderer.bounds.extents.z)*.985f/scale;
+            else bottomRadius = .5f/scale;
+            float topRadius = lidRenderer != null
+                ? Mathf.Min(lidRenderer.bounds.extents.x,lidRenderer.bounds.extents.z)*.82f/scale
+                : bottomRadius*.6f;
+            if (bottomRadius <= .01f) return;
+            topRadius = Mathf.Clamp(topRadius,.06f/scale,bottomRadius);
+
+            float top = root.InverseTransformPoint(opening).y-.02f;
+            float bottom = wet ? root.InverseTransformPoint(new Vector3(opening.x,waterY,opening.z)).y+.04f : top-1.6f;
+            if (bottom >= top-.05f) bottom = top-.35f;
+
+            const int segments = 48;
+            var vertices = new Vector3[(segments+1)*2];
+            var normals = new Vector3[vertices.Length];
+            var uv = new Vector2[vertices.Length];
+            var triangles = new int[segments*6];
+            Vector3 center = root.InverseTransformPoint(new Vector3(opening.x,opening.y,opening.z));
+            for (int i = 0; i <= segments; i++)
             {
-                Vector3 corner = source.center+Vector3.Scale(source.extents,
-                    new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1));
-                result.Encapsulate(matrix.MultiplyPoint3x4(corner));
+                float angle = i*Mathf.PI*2/segments;
+                float cos = Mathf.Cos(angle), sin = Mathf.Sin(angle);
+                for (int ring = 0; ring < 2; ring++)
+                {
+                    int index = i*2+ring;
+                    float y = ring == 0 ? bottom : top;
+                    float radius = ring == 0 ? bottomRadius : topRadius;
+                    vertices[index] = new Vector3(center.x+cos*radius,y,center.z+sin*radius);
+                    normals[index] = new Vector3(-cos,0,-sin);
+                    uv[index] = new Vector2(i/(float)segments,ring);
+                }
+                if (i == segments) continue;
+                int i0 = i*2, i1 = i0+1, i2 = i0+2, i3 = i0+3;
+                triangles[i*6] = i0; triangles[i*6+1] = i1; triangles[i*6+2] = i2;
+                triangles[i*6+3] = i1; triangles[i*6+4] = i3; triangles[i*6+5] = i2;
             }
-            return result;
+            var mesh = new Mesh { name = "Cistern dark chamber", vertices = vertices, normals = normals,
+                uv = uv, triangles = triangles };
+            mesh.RecalculateBounds();
+            MeshObject("Cistern dark chamber",root,mesh,material,false);
         }
 
         // A mosaic disc just above the water's bottom: the Balneário showing
