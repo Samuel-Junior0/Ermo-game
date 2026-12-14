@@ -1,28 +1,45 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Ermo
 {
     // The front screen and the pause screen use the menu language of an old
-    // Sony Cyber-shot: deep blue screen, plain white type, yellow selection
-    // and a quiet viewfinder frame. Everything is composed in a 4:3 canvas
-    // so a wide window only adds side bars, never stretches the UI.
+    // Sony Cyber-shot: a deep blue LCD, a strip of icon tabs, a numbered pager,
+    // plain bold type, a red selected row and a quiet bottom bar. Everything is
+    // composed in a 4:3 canvas so a wide window only adds side bars, never
+    // stretches the UI. Rows follow the mouse and the arrow keys; Enter picks
+    // the focused row, and left/right changes the option values.
     public static class MenuSkin
     {
+        public enum Glyph { None, Camera, Gear, Wireless, Grid, Play, Case, Back, Battery, Cross }
+
         public const float CanvasWidth = 1000f;
         public const float CanvasHeight = 750f;
 
-        public static readonly Color Ink = new Color(.92f, .95f, .98f, 1f);
-        public static readonly Color InkDim = new Color(.92f, .95f, .98f, .46f);
-        static readonly Color Line = new Color(.82f, .90f, .97f, .18f);
+        public static readonly Color Ink = new Color(.94f, .96f, .99f, 1f);
+        public static readonly Color InkDim = new Color(.94f, .96f, .99f, .46f);
+        static readonly Color Line = new Color(.78f, .88f, .97f, .20f);
         static readonly Color Accent = new Color(1f, .80f, .27f, 1f);
-        static readonly Color Deep = new Color(.012f, .045f, .095f, 1f);
+        static readonly Color Red = new Color(.84f, .11f, .15f, 1f);
+        static readonly Color Steel = new Color(.58f, .76f, .92f, 1f);
+        static readonly Color Deep = new Color(.012f, .014f, .024f, 1f);
 
         const float Margin = 56f;
 
         static Matrix4x4 previousMatrix;
-        static GUIStyle title, section, nav, navDisabled, small, metaRight;
-        static GUIStyle segment, segmentSelected, hiddenSlider, hiddenThumb;
+        static Vector2 canvasOffset;
+        static float canvasScale;
+        static Vector2 mouseCanvas, lastMouse;
+        static bool mouseKnown, mouseMoved;
+        static int focus, rowCursor, rowCount;
+        static bool enterPressed;
+
+        static GUIStyle title, rowLabel, rowValue, pagerOn, pagerOff, signature, metaRight, metaCenter;
+        static GUIStyle hiddenSlider, hiddenThumb;
         static Texture2D glow, vignette, grain;
+
+        // On the pause options page only the case tab reacts (returns to pause).
+        static readonly bool[] OptionTabs = { false, false, false, false, false, true };
 
         // ---------------------------------------------------------------- frame
 
@@ -34,18 +51,36 @@ namespace Ermo
             GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
+            rowCursor = 0;
+            enterPressed = false;
+            mouseMoved = false;
+            canvasScale = 0f;
+
             if (Screen.width <= 0 || Screen.height <= 0) return;
             float scale = Mathf.Min(Screen.width / CanvasWidth, Screen.height / CanvasHeight);
             if (scale <= 0f) return;
             float width = CanvasWidth * scale, height = CanvasHeight * scale;
-            var offset = new Vector3((Screen.width - width) * .5f, (Screen.height - height) * .5f, 0f);
-            GUI.matrix = Matrix4x4.TRS(offset, Quaternion.identity, Vector3.one * scale);
+            canvasOffset = new Vector2((Screen.width - width) * .5f, (Screen.height - height) * .5f);
+            canvasScale = scale;
+            GUI.matrix = Matrix4x4.TRS(canvasOffset, Quaternion.identity, Vector3.one * scale);
+
+            ReadMouse();
+            ReadKeys();
         }
 
         public static void End()
         {
+            rowCount = rowCursor;
+            focus = rowCount <= 0 ? 0 : Mathf.Clamp(focus, 0, rowCount - 1);
             GUI.matrix = previousMatrix;
             GUI.color = Color.white;
+        }
+
+        // Called when a page changes so the red bar starts on the first row.
+        public static void ResetFocus()
+        {
+            focus = 0;
+            enterPressed = false;
         }
 
         // The cold blue camera screen: light from the top, grain and vignette.
@@ -53,16 +88,20 @@ namespace Ermo
         {
             EnsureStyles();
             const int bands = 64;
-            var top = new Color(.075f, .205f, .380f, 1f);
-            var bottom = new Color(.012f, .045f, .095f, 1f);
+            var stripTint = new Color(.075f, .085f, .215f, 1f);
+            var bodyTop = new Color(.040f, .042f, .080f, 1f);
+            var bodyBottom = new Color(.026f, .027f, .048f, 1f);
             for (int i = 0; i < bands; i++)
             {
                 float t = i / (float)(bands - 1);
+                Color color = t <= .10f
+                    ? Color.Lerp(stripTint, bodyTop, t / .10f)
+                    : Color.Lerp(bodyTop, bodyBottom, (t - .10f) / .90f);
                 Fill(new Rect(0f, CanvasHeight * i / bands, CanvasWidth,
-                    CanvasHeight / bands + 1f), Color.Lerp(top, bottom, t));
+                    CanvasHeight / bands + 1f), color);
             }
 
-            GUI.color = new Color(.30f, .55f, .85f, .10f);
+            GUI.color = new Color(.30f, .45f, .80f, .06f);
             GUI.DrawTexture(new Rect(CanvasWidth * .5f - 430f, -280f, 860f, 780f), Glow());
             GUI.color = new Color(1f, 1f, 1f, .040f);
             GUI.DrawTextureWithTexCoords(new Rect(0f, 0f, CanvasWidth, CanvasHeight), Grain(),
@@ -70,128 +109,371 @@ namespace Ermo
             GUI.color = new Color(0f, 0f, 0f, .42f);
             GUI.DrawTexture(new Rect(0f, 0f, CanvasWidth, CanvasHeight), Vignette());
             GUI.color = Color.white;
+
+            Border(new Rect(10f, 10f, CanvasWidth - 20f, CanvasHeight - 20f),
+                new Color(.72f, .85f, .97f, .16f), 1.5f);
         }
 
-        // ---------------------------------------------------------------- type
+        // --------------------------------------------------------------- header
 
+        // Six icon tabs, like the camera's top page selector. Only the tabs
+        // marked in "enabled" react; the others stay grey and inert. Returns
+        // the clicked tab, or -1. Tab/Shift+Tab also cycle the enabled tabs.
+        public static int Tabs(int active, bool[] enabled = null)
+        {
+            EnsureStyles();
+            var strip = new Rect(Margin, 16f, CanvasWidth - Margin * 2f, 46f);
+            Fill(strip, new Color(.070f, .080f, .200f, .55f));
+            Border(strip, new Color(Line.r, Line.g, Line.b, .60f), 1f);
+
+            float width = strip.width / 6f;
+            int clicked = -1;
+            for (int i = 0; i < 6; i++)
+            {
+                var tab = new Rect(strip.x + width * i, strip.y, width, strip.height);
+                bool interactive = enabled != null && i < enabled.Length && enabled[i];
+                bool on = i == active;
+                bool hover = interactive && tab.Contains(mouseCanvas);
+
+                if (on)
+                {
+                    Fill(new Rect(tab.x + 1f, tab.y + 1f, tab.width - 2f, tab.height - 2f),
+                        new Color(Steel.r, Steel.g, Steel.b, .30f));
+                    Fill(new Rect(tab.x + 1f, tab.yMax - 4f, tab.width - 2f, 3f), Accent);
+                }
+                else if (hover)
+                {
+                    Fill(new Rect(tab.x + 1f, tab.y + 1f, tab.width - 2f, tab.height - 2f),
+                        new Color(Steel.r, Steel.g, Steel.b, .12f));
+                }
+
+                if (i > 0)
+                    Hairline(tab.x, tab.y + 8f, 1f, tab.height - 16f,
+                        new Color(Line.r, Line.g, Line.b, .55f));
+
+                Color glyph = Ink;
+                if (on) glyph = Ink;
+                else if (enabled != null && !interactive) glyph = new Color(Ink.r, Ink.g, Ink.b, .20f);
+                else glyph = new Color(Ink.r, Ink.g, Ink.b, hover ? .92f : .40f);
+
+                DrawGlyph(TabGlyph(i), new Rect(tab.center.x - 16f, tab.center.y - 11f, 32f, 22f),
+                    glyph);
+
+                if (interactive && GUI.Button(tab, GUIContent.none, GUIStyle.none)) clicked = i;
+            }
+
+            if (enabled != null && clicked < 0 && Event.current != null &&
+                Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab)
+            {
+                int direction = Event.current.shift ? -1 : 1;
+                for (int step = 1; step <= 6; step++)
+                {
+                    int next = ((active + direction * step) % 6 + 6) % 6;
+                    if (next < enabled.Length && enabled[next])
+                    {
+                        clicked = next;
+                        break;
+                    }
+                }
+                Event.current.Use();
+            }
+
+            return clicked;
+        }
+
+        // Title on the left, numbered pager on the right (page is 1-based).
         public static void Title(string text)
         {
             EnsureStyles();
-            GUI.Label(new Rect(Margin, 30f, 700f, 42f), text.ToUpperInvariant(), title);
-            Hairline(Margin, 78f, 118f, 2f, Accent);
+            GUI.Label(new Rect(Margin, 62f, 480f, 36f), text.ToUpperInvariant(), title);
+        }
+
+        public static void Pager(int page)
+        {
+            EnsureStyles();
+            const int count = 7;
+            const float cell = 30f;
+            float x = CanvasWidth - Margin - cell * count;
+            for (int i = 0; i < count; i++)
+            {
+                bool on = i == page - 1;
+                var rect = new Rect(x + cell * i, 70f, cell, 26f);
+                GUI.Label(rect, (i + 1).ToString(), on ? pagerOn : pagerOff);
+                if (on) Fill(new Rect(rect.center.x - 8f, 96f, 16f, 3f), Red);
+            }
+        }
+
+        // ------------------------------------------------------------ bottom bar
+
+        // The bottom strip. On the front screen the MENU corner (word + curved
+        // arrow) is the quit button and joins the keyboard focus order.
+        public static bool BottomBar(bool quit = false)
+        {
+            EnsureStyles();
+            Hairline(Margin, 676f, CanvasWidth - Margin * 2f, 1.5f,
+                new Color(Line.r, Line.g, Line.b, .55f));
+
+            GUI.color = new Color(1f, 1f, 1f, .45f);
+            GUI.DrawTexture(new Rect(Margin, 686f, 24f, 24f), Glow());
+            GUI.color = Color.white;
+            Fill(new Rect(Margin + 10f, 695f, 4f, 6f), Deep);
+            DrawGlyph(Glyph.Battery, new Rect(Margin + 30f, 690f, 26f, 20f),
+                new Color(Ink.r, Ink.g, Ink.b, .55f));
+
+            var menuBox = new Rect(CanvasWidth - Margin - 96f, 686f, 62f, 24f);
+            var arrow = new Rect(CanvasWidth - Margin - 28f, 684f, 28f, 28f);
+            var hit = new Rect(arrow.x - 5f, arrow.y - 4f, arrow.width + 10f, arrow.height + 8f);
+
+            bool activated = false, focused = false, hover = false;
+            if (quit)
+            {
+                int index = rowCursor++;
+                hover = hit.Contains(mouseCanvas);
+                if (hover && mouseMoved) focus = index;
+                focused = index == focus;
+                if (GUI.Button(hit, GUIContent.none, GUIStyle.none)) activated = true;
+                if (hover && Event.current != null && Event.current.type == EventType.MouseDown) focus = index;
+                if (focused && enterPressed)
+                {
+                    enterPressed = false;
+                    activated = true;
+                }
+
+                if (focused || hover)
+                    Fill(hit, focused ? Red : new Color(Steel.r, Steel.g, Steel.b, .18f));
+            }
+
+            Border(menuBox, new Color(Line.r, Line.g, Line.b, .70f), 1f);
+            GUI.Label(menuBox, "MENU", metaCenter);
+            Color arrowInk = quit && (focused || hover)
+                ? Color.white
+                : new Color(Ink.r, Ink.g, Ink.b, quit ? .78f : .60f);
+            DrawGlyph(Glyph.Back, arrow, arrowInk);
+
+            return activated;
         }
 
         public static void Credit()
         {
             EnsureStyles();
-            GUI.Label(new Rect(CanvasWidth - Margin - 200f, CanvasHeight - 44f, 200f, 22f),
-                "dptm team", metaRight);
+            GUI.Label(new Rect(Margin, 684f, CanvasWidth - Margin * 2f, 28f), "dptm team", signature);
         }
 
-        // A quiet frame on the right, where the camera would show its preview.
-        public static void Viewfinder(Rect rect)
+        public static void Status()
         {
-            Border(rect, new Color(.80f, .89f, .97f, .10f), 1.5f);
-            var corner = new Color(.80f, .89f, .97f, .28f);
-            const float length = 16f;
-            Hairline(rect.x, rect.y, length, 2f, corner);
-            Hairline(rect.x, rect.y, 2f, length, corner);
-            Hairline(rect.xMax - length, rect.y, length, 2f, corner);
-            Hairline(rect.xMax - 2f, rect.y, 2f, length, corner);
-            Hairline(rect.x, rect.yMax - 2f, length, 2f, corner);
-            Hairline(rect.x, rect.yMax - length, 2f, length, corner);
-            Hairline(rect.xMax - length, rect.yMax - 2f, length, 2f, corner);
-            Hairline(rect.xMax - 2f, rect.yMax - length, 2f, length, corner);
-            Fill(new Rect(rect.center.x - 6f, rect.center.y - .75f, 12f, 1.5f), new Color(.80f, .89f, .97f, .22f));
-            Fill(new Rect(rect.center.x - .75f, rect.center.y - 6f, 1.5f, 12f), new Color(.80f, .89f, .97f, .22f));
+            EnsureStyles();
+            GUI.Label(new Rect(CanvasWidth - Margin - 200f, CanvasHeight - 30f, 200f, 20f),
+                "640 × 480", metaRight);
         }
 
         // --------------------------------------------------------------- buttons
 
-        public static bool Nav(Rect rect, string label, bool enabled = true)
+        // One camera-menu row: icon, label and the value on the right. The
+        // focused row is the red bar; the mouse only highlights what it is over.
+        public static bool Nav(Rect rect, string label, bool enabled = true, string value = null,
+            Glyph icon = Glyph.None)
         {
             EnsureStyles();
-            Hairline(rect.x, rect.yMax, rect.width, 1.5f, enabled ? Line : new Color(.82f, .90f, .97f, .06f));
+            int index = rowCursor++;
+            bool hover = enabled && rect.Contains(mouseCanvas);
+            if (hover && mouseMoved) focus = index;
+            bool focused = index == focus;
 
-            bool wasEnabled = GUI.enabled;
-            GUI.enabled = enabled;
-            bool clicked = GUI.Button(rect, label.ToUpperInvariant(), enabled ? nav : navDisabled);
-            GUI.enabled = wasEnabled;
-            return clicked && enabled;
+            bool clicked = enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none);
+            if (hover && Event.current != null && Event.current.type == EventType.MouseDown) focus = index;
+
+            bool activated = false;
+            if (focused && enterPressed)
+            {
+                enterPressed = false;
+                activated = enabled;
+            }
+
+            DrawRow(rect, label, value, icon, enabled, focused, hover);
+            return clicked || activated;
         }
 
-        public static bool SmallNav(Rect rect, string label)
+        static void DrawRow(Rect rect, string label, string value, Glyph icon, bool enabled, bool focused,
+            bool hover)
         {
-            EnsureStyles();
-            return GUI.Button(rect, label, small);
+            if (focused)
+                Fill(rect, enabled ? Red : new Color(1f, 1f, 1f, .05f));
+            else if (hover) Fill(rect, new Color(Steel.r, Steel.g, Steel.b, .10f));
+            if (hover && !focused) Fill(new Rect(rect.x, rect.y, 3f, rect.height), Accent);
+
+            Color ink = enabled
+                ? (focused ? Color.white : Ink)
+                : new Color(Ink.r, Ink.g, Ink.b, .24f);
+            Color secondary = enabled
+                ? new Color(1f, 1f, 1f, focused ? .92f : .66f)
+                : new Color(Ink.r, Ink.g, Ink.b, .18f);
+
+            if (icon != Glyph.None)
+                DrawGlyph(icon, new Rect(rect.x + 16f, rect.center.y - 9f, 26f, 18f),
+                    new Color(ink.r, ink.g, ink.b, ink.a * .92f));
+
+            rowLabel.normal.textColor = ink;
+            GUI.Label(new Rect(rect.x + 52f, rect.y, rect.width - 52f - 340f, rect.height),
+                label.ToUpperInvariant(), rowLabel);
+
+            if (string.IsNullOrEmpty(value)) return;
+            rowValue.normal.textColor = secondary;
+            GUI.Label(new Rect(rect.x + rect.width - 330f, rect.y, 314f, rect.height),
+                value.ToUpperInvariant(), rowValue);
         }
 
         // --------------------------------------------------------------- options
 
-        // A compact options page: three graphics tabs and two volume lines.
+        // The pause version of the page (full chrome): the gear marks it, the
+        // case tab is the only one that reacts and takes you back to the pause
+        // screen. There is no "Voltar" row down there any more.
         public static bool DrawOptions()
         {
             EnsureStyles();
+            bool back = Tabs(2, OptionTabs) == 5;
             Title("Opções");
+            Pager(2);
+            if (OptionsRows(false)) back = true;
+            BottomBar();
+            Credit();
+            Status();
+            return back;
+        }
 
-            bool back = SmallNav(new Rect(Margin, 92f, 130f, 30f), "<  Voltar");
+        // Graphics preset and the two volume lines, with Enter/left/right on
+        // the keyboard and click/drag on the mouse. Returns true on "Voltar"
+        // (or Esc); the front screen hides that row since its tabs already go
+        // back to the other pages.
+        public static bool OptionsRows(bool showBack = true)
+        {
+            const float x = Margin, width = CanvasWidth - Margin * 2f, height = 56f, gap = 4f;
+            float y = 124f;
 
-            Section("Gráficos", 146f);
-            float x = Margin;
-            DrawSegment(new Rect(x, 174f, 118f, 32f), GraphicsPreset.Baixo);
-            DrawSegment(new Rect(x + 126f, 174f, 118f, 32f), GraphicsPreset.Medio);
-            DrawSegment(new Rect(x + 252f, 174f, 118f, 32f), GraphicsPreset.Ermos);
+            string preset = GraphicsPresets.Current == GraphicsPreset.Ermos
+                ? "Ermos"
+                : GraphicsPresets.Label(GraphicsPresets.Current);
+            int step = OptionRow(new Rect(x, y, width, height), "Gráficos", preset, Glyph.Grid);
+            if (step != 0) GraphicsPresets.Set(Shift(GraphicsPresets.Current, step));
+            y += height + gap;
 
-            Section("Áudio", 240f);
-            DrawVolume(268f, "Música", GameAudio.MusicVolume, value => GameAudio.MusicVolume = value);
-            DrawVolume(312f, "Efeitos", GameAudio.SfxVolume, value => GameAudio.SfxVolume = value);
+            float music = VolumeRow(new Rect(x, y, width, height), "Música", GameAudio.MusicVolume);
+            if (!Mathf.Approximately(music, GameAudio.MusicVolume)) GameAudio.MusicVolume = music;
+            y += height + gap;
 
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape)
+            float effects = VolumeRow(new Rect(x, y, width, height), "Efeitos", GameAudio.SfxVolume);
+            if (!Mathf.Approximately(effects, GameAudio.SfxVolume)) GameAudio.SfxVolume = effects;
+            y += height + gap;
+
+            bool back = false;
+            if (showBack)
+                back = Nav(new Rect(x, y, width, height), "Voltar", true, "Esc", Glyph.Back);
+
+            if (Event.current != null && Event.current.type == EventType.KeyDown &&
+                Event.current.keyCode == KeyCode.Escape)
             {
                 back = true;
                 Event.current.Use();
             }
 
-            Credit();
             return back;
         }
 
-        static void DrawSegment(Rect rect, GraphicsPreset preset)
+        // Returns +1/-1 when the row changes the preset by click, Enter or the
+        // left/right arrows.
+        static int OptionRow(Rect rect, string label, string value, Glyph icon)
         {
-            bool selected = GraphicsPresets.Current == preset;
-            string label = preset == GraphicsPreset.Ermos ? "Ermos" : GraphicsPresets.Label(preset);
-            if (GUI.Button(rect, label.ToUpperInvariant(), selected ? segmentSelected : segment))
-                GraphicsPresets.Set(preset);
-            if (selected) Hairline(rect.x, rect.yMax - 2f, rect.width, 2f, Accent);
+            int index = rowCursor++;
+            bool hover = rect.Contains(mouseCanvas);
+            if (hover && mouseMoved) focus = index;
+            bool focused = index == focus;
+
+            int step = 0;
+            if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) step = 1;
+            if (hover && Event.current != null && Event.current.type == EventType.MouseDown) focus = index;
+
+            if (focused)
+            {
+                if (enterPressed)
+                {
+                    enterPressed = false;
+                    step = 1;
+                }
+
+                if (Event.current != null && Event.current.type == EventType.KeyDown)
+                {
+                    if (Event.current.keyCode == KeyCode.LeftArrow)
+                    {
+                        step = -1;
+                        Event.current.Use();
+                    }
+                    else if (Event.current.keyCode == KeyCode.RightArrow)
+                    {
+                        step = 1;
+                        Event.current.Use();
+                    }
+                }
+            }
+
+            DrawRow(rect, label, value, icon, true, focused, hover);
+            return step;
         }
 
-        static void DrawVolume(float y, string label, float value, System.Action<float> apply)
+        static float VolumeRow(Rect rect, string label, float value)
         {
-            GUI.Label(new Rect(Margin, y, 120f, 24f), label.ToUpperInvariant(), section);
-            float updated = Slider(new Rect(Margin + 132f, y, 470f, 24f), value);
-            if (!Mathf.Approximately(updated, value)) apply(updated);
-            GUI.Label(new Rect(Margin + 610f, y, 52f, 24f),
-                Mathf.RoundToInt(updated * 100f) + "%", metaRight);
-        }
+            int index = rowCursor++;
+            bool hover = rect.Contains(mouseCanvas);
+            if (hover && mouseMoved) focus = index;
+            bool focused = index == focus;
 
-        // The track and thumb are painted here; the invisible native slider
-        // handles dragging, including under the scaled GUI matrix.
-        static float Slider(Rect rect, float value)
-        {
-            float updated = GUI.HorizontalSlider(rect, value, 0f, 1f, hiddenSlider, hiddenThumb);
-            float center = rect.y + rect.height * .5f;
-            float usable = rect.width - 10f;
-            var track = new Rect(rect.x + 5f, center - 1f, usable, 2f);
-            Fill(track, Line);
-            Fill(new Rect(track.x, track.y, usable * updated, 2f), Accent);
-            Fill(new Rect(track.x + usable * updated - 3f, center - 7f, 6f, 14f), Accent);
+            float updated = value;
+            if (focused)
+            {
+                enterPressed = false;
+                if (Event.current != null && Event.current.type == EventType.KeyDown)
+                {
+                    if (Event.current.keyCode == KeyCode.LeftArrow)
+                    {
+                        updated = Mathf.Clamp01(updated - .05f);
+                        Event.current.Use();
+                    }
+                    else if (Event.current.keyCode == KeyCode.RightArrow)
+                    {
+                        updated = Mathf.Clamp01(updated + .05f);
+                        Event.current.Use();
+                    }
+                }
+            }
+
+            var slider = new Rect(rect.x + 360f, rect.center.y - 12f, rect.width - 360f - 130f, 24f);
+            updated = GUI.HorizontalSlider(slider, updated, 0f, 1f, hiddenSlider, hiddenThumb);
+
+            if (focused) Fill(rect, Red);
+            else if (hover) Fill(rect, new Color(Steel.r, Steel.g, Steel.b, .10f));
+            if (hover && !focused) Fill(new Rect(rect.x, rect.y, 3f, rect.height), Accent);
+
+            rowLabel.normal.textColor = focused ? Color.white : Ink;
+            GUI.Label(new Rect(rect.x + 52f, rect.y, 300f, rect.height), label.ToUpperInvariant(), rowLabel);
+
+            float center = slider.y + slider.height * .5f;
+            float usable = slider.width - 10f;
+            var track = new Rect(slider.x + 5f, center - 1.5f, usable, 3f);
+            Fill(track, new Color(1f, 1f, 1f, focused ? .45f : .22f));
+            Fill(new Rect(track.x, track.y, usable * updated, 3f), focused ? Color.white : Steel);
+            Fill(new Rect(track.x + usable * updated - 3f, center - 7f, 6f, 14f),
+                focused ? Accent : Steel);
+
+            rowValue.normal.textColor = focused ? Color.white : new Color(Ink.r, Ink.g, Ink.b, .70f);
+            GUI.Label(new Rect(rect.x + rect.width - 330f, rect.y, 314f, rect.height),
+                Mathf.RoundToInt(updated * 100f) + "%", rowValue);
+
             return updated;
         }
 
-        static void Section(string text, float y)
+        static GraphicsPreset Shift(GraphicsPreset preset, int step)
         {
-            GUI.Label(new Rect(Margin, y, 300f, 22f), text.ToUpperInvariant(), section);
-            Hairline(Margin + 100f, y + 11f, 166f, 1.5f, Line);
+            const int count = 3;
+            int index = (int)preset + (step > 0 ? 1 : count - 1);
+            return (GraphicsPreset)(((index % count) + count) % count);
         }
 
         // ---------------------------------------------------------------- pieces
@@ -217,73 +499,266 @@ namespace Ermo
             GUI.color = previous;
         }
 
+        // ---------------------------------------------------------------- glyphs
+
+        static void DrawGlyph(Glyph glyph, Rect rect, Color color)
+        {
+            var rows = Pattern(glyph);
+            if (rows == null) return;
+            int columns = rows[0].Length;
+            float cell = Mathf.Min(rect.width / columns, rect.height / (float)rows.Length);
+            float ox = rect.x + (rect.width - cell * columns) * .5f;
+            float oy = rect.y + (rect.height - cell * rows.Length) * .5f;
+
+            for (int r = 0; r < rows.Length; r++)
+            {
+                string row = rows[r];
+                int c = 0;
+                while (c < row.Length)
+                {
+                    if (row[c] != '#')
+                    {
+                        c++;
+                        continue;
+                    }
+
+                    int start = c;
+                    while (c < row.Length && row[c] == '#') c++;
+                    Fill(new Rect(ox + start * cell, oy + r * cell, (c - start) * cell + .5f, cell + .5f),
+                        color);
+                }
+            }
+        }
+
+        static Glyph TabGlyph(int index)
+        {
+            switch (index)
+            {
+                case 1: return Glyph.Play;
+                case 2: return Glyph.Gear;
+                case 3: return Glyph.Wireless;
+                case 4: return Glyph.Grid;
+                case 5: return Glyph.Case;
+                default: return Glyph.Camera;
+            }
+        }
+
+        static string[] Pattern(Glyph glyph)
+        {
+            switch (glyph)
+            {
+                case Glyph.Camera: return CameraGlyph;
+                case Glyph.Gear: return GearGlyph;
+                case Glyph.Wireless: return WirelessGlyph;
+                case Glyph.Grid: return GridGlyph;
+                case Glyph.Play: return PlayGlyph;
+                case Glyph.Case: return CaseGlyph;
+                case Glyph.Back: return BackGlyph;
+                case Glyph.Battery: return BatteryGlyph;
+                case Glyph.Cross: return CrossGlyph;
+                default: return null;
+            }
+        }
+
+        static readonly string[] CameraGlyph =
+        {
+            "....###.....",
+            ".##########.",
+            ".#........#.",
+            ".#..####..#.",
+            ".#.#....#.#.",
+            ".#.#....#.#.",
+            ".#..####..#.",
+            ".#........#.",
+            ".##########."
+        };
+
+        static readonly string[] GearGlyph =
+        {
+            "....####....",
+            "..#.####.#..",
+            ".##########.",
+            "..########..",
+            "###..##..###",
+            "###..##..###",
+            "..########..",
+            ".##########.",
+            "....####...."
+        };
+
+        static readonly string[] WirelessGlyph =
+        {
+            ".....##.....",
+            "....####....",
+            "...##..##...",
+            "..##....##..",
+            ".##..##..##.",
+            ".#..####..#.",
+            "....####....",
+            ".....##.....",
+            "............"
+        };
+
+        static readonly string[] GridGlyph =
+        {
+            "............",
+            ".#####.#####",
+            ".#####.#####",
+            ".#####.#####",
+            "............",
+            ".#####.#####",
+            ".#####.#####",
+            ".#####.#####",
+            "............"
+        };
+
+        static readonly string[] PlayGlyph =
+        {
+            "............",
+            "..##........",
+            "..####......",
+            "..######....",
+            "..########..",
+            "..######....",
+            "..####......",
+            "..##........",
+            "............"
+        };
+
+        static readonly string[] CaseGlyph =
+        {
+            "............",
+            "....####....",
+            ".##########.",
+            ".#........#.",
+            ".#..####..#.",
+            ".#..#..#..#.",
+            ".#..####..#.",
+            ".#........#.",
+            ".##########."
+        };
+
+        // The U-turn return arrow: fat triangle pointing left, thick loop to
+        // the right and the arm coming back underneath (referencias/seta.png).
+        static readonly string[] BackGlyph =
+        {
+            "........#...........",
+            ".......##...........",
+            ".....####...........",
+            "....#####...........",
+            "..#################.",
+            ".###################",
+            ".###################",
+            "..##################",
+            "....#####.......####",
+            ".....####.......####",
+            ".......##.......####",
+            "........#.......####",
+            "................####",
+            "................####",
+            "........############",
+            "........############",
+            "........############",
+            "........###########."
+        };
+
+        static readonly string[] BatteryGlyph =
+        {
+            "............",
+            "............",
+            ".#########..",
+            ".#.......#.#",
+            ".#.......#.#",
+            ".#.......#.#",
+            ".#########..",
+            "............",
+            "............"
+        };
+
+        static readonly string[] CrossGlyph =
+        {
+            "............",
+            ".##......##.",
+            "..##....##..",
+            "...##..##...",
+            "....####....",
+            "...##..##...",
+            "..##....##..",
+            ".##......##.",
+            "............"
+        };
+
+        // ---------------------------------------------------------------- input
+
+        static void ReadMouse()
+        {
+            var mouse = Mouse.current;
+            if (mouse == null || canvasScale <= 0f) return;
+
+            var point = mouse.position.ReadValue();
+            mouseCanvas = new Vector2((point.x - canvasOffset.x) / canvasScale,
+                (Screen.height - point.y - canvasOffset.y) / canvasScale);
+
+            if (!mouseKnown)
+            {
+                lastMouse = mouseCanvas;
+                mouseKnown = true;
+                return;
+            }
+
+            mouseMoved = (mouseCanvas - lastMouse).sqrMagnitude > 9f;
+            if (mouseMoved) lastMouse = mouseCanvas;
+        }
+
+        static void ReadKeys()
+        {
+            var current = Event.current;
+            if (current == null || current.type != EventType.KeyDown) return;
+
+            switch (current.keyCode)
+            {
+                case KeyCode.UpArrow:
+                    if (rowCount > 0) focus = (focus - 1 + rowCount) % rowCount;
+                    current.Use();
+                    break;
+                case KeyCode.DownArrow:
+                    if (rowCount > 0) focus = (focus + 1) % rowCount;
+                    current.Use();
+                    break;
+                case KeyCode.Return:
+                case KeyCode.KeypadEnter:
+                    enterPressed = true;
+                    current.Use();
+                    break;
+            }
+        }
+
+        // ---------------------------------------------------------------- styles
+
         static void EnsureStyles()
         {
-            if (nav != null) return;
+            if (rowLabel != null) return;
 
-            title = Label(28, Ink, TextAnchor.MiddleLeft);
-            section = Label(11, InkDim, TextAnchor.MiddleLeft);
-            metaRight = Label(11, new Color(Ink.r, Ink.g, Ink.b, .64f), TextAnchor.MiddleRight);
+            title = Label(24, Ink, TextAnchor.MiddleLeft);
+            title.fontStyle = FontStyle.Bold;
 
-            nav = new GUIStyle(GUI.skin.button)
-            {
-                fontSize = 18,
-                alignment = TextAnchor.MiddleLeft,
-                padding = new RectOffset(14, 14, 0, 0),
-                border = new RectOffset()
-            };
-            nav.normal.background = Clear();
-            nav.hover.background = Solid(Accent);
-            nav.active.background = Solid(new Color(.90f, .72f, .24f, 1f));
-            nav.focused.background = Clear();
-            nav.normal.textColor = InkDim;
-            nav.hover.textColor = Deep;
-            nav.active.textColor = Deep;
+            rowLabel = Label(20, Ink, TextAnchor.MiddleLeft);
+            rowLabel.fontStyle = FontStyle.Bold;
 
-            navDisabled = new GUIStyle(nav);
-            navDisabled.normal.background = Clear();
-            navDisabled.hover.background = Clear();
-            navDisabled.active.background = Clear();
-            Color disabled = new Color(Ink.r, Ink.g, Ink.b, .20f);
-            navDisabled.normal.textColor = disabled;
-            navDisabled.hover.textColor = disabled;
-            navDisabled.active.textColor = disabled;
+            rowValue = Label(18, Ink, TextAnchor.MiddleRight);
+            rowValue.fontStyle = FontStyle.Bold;
 
-            small = new GUIStyle(GUI.skin.button)
-            {
-                fontSize = 12,
-                alignment = TextAnchor.MiddleLeft,
-                padding = new RectOffset(8, 8, 0, 0),
-                border = new RectOffset()
-            };
-            small.normal.background = Clear();
-            small.hover.background = Clear();
-            small.active.background = Clear();
-            small.normal.textColor = InkDim;
-            small.hover.textColor = Accent;
-            small.active.textColor = Accent;
+            pagerOn = Label(18, Ink, TextAnchor.MiddleCenter);
+            pagerOn.fontStyle = FontStyle.Bold;
 
-            segment = new GUIStyle(GUI.skin.button)
-            {
-                fontSize = 13,
-                alignment = TextAnchor.MiddleLeft,
-                padding = new RectOffset(10, 10, 0, 0),
-                border = new RectOffset()
-            };
-            segment.normal.background = Clear();
-            segment.hover.background = Solid(new Color(.92f, .95f, .98f, .10f));
-            segment.active.background = Solid(new Color(.92f, .95f, .98f, .16f));
-            segment.normal.textColor = InkDim;
-            segment.hover.textColor = Ink;
-            segment.active.textColor = Ink;
+            pagerOff = Label(18, new Color(Ink.r, Ink.g, Ink.b, .42f), TextAnchor.MiddleCenter);
 
-            segmentSelected = new GUIStyle(segment);
-            segmentSelected.normal.background = Clear();
-            segmentSelected.hover.background = Clear();
-            segmentSelected.active.background = Clear();
-            segmentSelected.normal.textColor = Accent;
-            segmentSelected.hover.textColor = Accent;
-            segmentSelected.active.textColor = Accent;
+            signature = Label(13, new Color(Ink.r, Ink.g, Ink.b, .42f), TextAnchor.MiddleCenter);
+            signature.fontStyle = FontStyle.Italic;
+
+            metaRight = Label(12, new Color(Ink.r, Ink.g, Ink.b, .50f), TextAnchor.MiddleRight);
+            metaCenter = Label(11, new Color(Ink.r, Ink.g, Ink.b, .72f), TextAnchor.MiddleCenter);
+            metaCenter.fontStyle = FontStyle.Bold;
 
             hiddenSlider = new GUIStyle(GUI.skin.horizontalSlider)
             {

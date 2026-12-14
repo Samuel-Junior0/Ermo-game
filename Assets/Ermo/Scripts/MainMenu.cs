@@ -6,17 +6,19 @@ using UnityEditor;
 
 namespace Ermo
 {
-    // The front screen: an old camera menu in a 4:3 frame, with the four
-    // navigable choices. "Novo jogo" starts the prologue at the station with a
-    // fresh run; "Carregar" resumes the last remembered seed directly in the
-    // Sítios. Options only changes the graphics preset, which is persisted in
-    // PlayerPrefs.
+    // The front screen: an old camera menu in a 4:3 frame. The top tabs pick
+    // the page (camera = new game, play = load, gear = options); the MENU
+    // corner at the bottom right is "Sair". "Novo jogo" starts the prologue at
+    // the station with a fresh run; "Carregar" resumes the last remembered seed
+    // directly in the Sítios. Options only changes the graphics preset and the
+    // audio levels, which are persisted in PlayerPrefs.
     public sealed class MainMenu : MonoBehaviour
     {
-        private enum Page { Root, Options }
+        private enum Page { NewGame, Load, Options }
 
-        private Page page = Page.Root;
+        private Page page = Page.NewGame;
         private bool starting;
+        private readonly bool[] tabs = new bool[6];
 
         private void Awake()
         {
@@ -34,43 +36,78 @@ namespace Ermo
             MenuSkin.Begin(1f);
             MenuSkin.Frame();
 
-            if (page == Page.Root) DrawRoot();
-            else if (MenuSkin.DrawOptions()) page = Page.Root;
+            tabs[0] = !starting;
+            tabs[1] = !starting && GameSession.HasSave;
+            tabs[2] = !starting;
+            tabs[3] = tabs[4] = tabs[5] = false;
+
+            int tab = MenuSkin.Tabs(TabIndex(page), tabs);
+            if (tab >= 0)
+            {
+                page = tab == 0 ? Page.NewGame : tab == 1 ? Page.Load : Page.Options;
+                MenuSkin.ResetFocus();
+            }
+
+            if (page == Page.Load && Event.current != null &&
+                Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape)
+            {
+                page = Page.NewGame;
+                MenuSkin.ResetFocus();
+                Event.current.Use();
+            }
+
+            if (page == Page.NewGame) DrawNewGame();
+            else if (page == Page.Load) DrawLoad();
+            else if (DrawSettings())
+            {
+                page = Page.NewGame;
+                MenuSkin.ResetFocus();
+            }
+
+            if (MenuSkin.BottomBar(!starting)) Quit();
+            MenuSkin.Credit();
+            MenuSkin.Status();
 
             MenuSkin.End();
         }
 
-        private void DrawRoot()
+        private static int TabIndex(Page value)
         {
-            MenuSkin.Title("Ermo");
-            MenuSkin.Viewfinder(new Rect(504f, 170f, 440f, 330f));
+            if (value == Page.Load) return 1;
+            return value == Page.Options ? 2 : 0;
+        }
 
-            const float x = 56f, width = 340f, height = 42f, gap = 6f;
-            float y = 180f;
+        private void DrawNewGame()
+        {
+            MenuSkin.Title("Novo jogo");
+            MenuSkin.Pager(1);
 
-            if (MenuSkin.Nav(new Rect(x, y, width, height), "Novo jogo", !starting))
+            if (MenuSkin.Nav(new Rect(56f, 124f, 888f, 56f), "Iniciar", !starting,
+                    "Nova viagem", MenuSkin.Glyph.Camera))
             {
                 GameSession.StartNewGame();
                 StartGame(PhaseDestination.PrologoScene);
             }
-            y += height + gap;
+        }
 
-            if (MenuSkin.Nav(new Rect(x, y, width, height), "Carregar",
-                    !starting && GameSession.HasSave))
+        private void DrawLoad()
+        {
+            MenuSkin.Title("Carregar");
+            MenuSkin.Pager(2);
+
+            if (MenuSkin.Nav(new Rect(56f, 124f, 888f, 56f), "Retomar",
+                    !starting && GameSession.HasSave, "Última viagem", MenuSkin.Glyph.Play))
             {
                 GameSession.LoadGame();
                 StartGame(PhaseDestination.SitioScene);
             }
-            y += height + gap;
+        }
 
-            if (MenuSkin.Nav(new Rect(x, y, width, height), "Opções", !starting))
-                page = Page.Options;
-            y += height + gap;
-
-            if (MenuSkin.Nav(new Rect(x, y, width, height), "Sair", !starting))
-                Quit();
-
-            MenuSkin.Credit();
+        private bool DrawSettings()
+        {
+            MenuSkin.Title("Opções");
+            MenuSkin.Pager(3);
+            return MenuSkin.OptionsRows(false);
         }
 
         private void StartGame(string scenePath)

@@ -10,6 +10,8 @@ namespace Ermo
     {
         private FirstPersonWalker walker;
         private bool optionsOpen;
+        private bool leaving;
+        private readonly bool[] tabs = new bool[6];
 
         public static PauseMenu Attach(GameObject host, FirstPersonWalker player, string phase = null)
         {
@@ -40,27 +42,42 @@ namespace Ermo
 
         private void OnGUI()
         {
-            if (walker == null || (!walker.MenuOpen && !optionsOpen)) return;
+            if (walker == null || leaving || (!walker.MenuOpen && !optionsOpen)) return;
 
             MenuSkin.Begin(optionsOpen ? .92f : .80f);
             if (optionsOpen)
             {
-                if (MenuSkin.DrawOptions()) optionsOpen = false;
+                if (MenuSkin.DrawOptions())
+                {
+                    optionsOpen = false;
+                    MenuSkin.ResetFocus();
+                }
             }
             else
             {
-                MenuSkin.Title("Pausa");
-                const float x = 56f, width = 340f, height = 42f, gap = 6f;
-                float y = 180f;
+                // The pause screen lives under the case tab; the gear is the
+                // only other tab that reacts, since settings are all there is.
+                tabs[0] = tabs[1] = tabs[3] = tabs[4] = tabs[5] = false;
+                tabs[2] = true;
 
-                if (MenuSkin.Nav(new Rect(x, y, width, height), "Continuar"))
-                    CloseMenu();
-                y += height + gap;
-
-                if (MenuSkin.Nav(new Rect(x, y, width, height), "Opções"))
+                if (MenuSkin.Tabs(5, tabs) == 2)
+                {
                     optionsOpen = true;
+                    MenuSkin.ResetFocus();
+                }
 
+                MenuSkin.Title("Pausa");
+                MenuSkin.Pager(1);
+
+                const float x = 56f, width = 888f, height = 56f;
+
+                if (MenuSkin.Nav(new Rect(x, 124f, width, height), "Continuar", true, "Esc",
+                        MenuSkin.Glyph.Play))
+                    CloseMenu();
+
+                if (MenuSkin.BottomBar(true)) QuitToMainMenu();
                 MenuSkin.Credit();
+                MenuSkin.Status();
             }
             MenuSkin.End();
         }
@@ -71,6 +88,21 @@ namespace Ermo
             if (walker == null) return;
             walker.MenuOpen = false;
             FirstPersonWalker.LockCursor(true);
+        }
+
+        // The curved arrow by the MENU corner leaves the phase and returns to
+        // the front screen (the run stays saved in PlayerPrefs).
+        private void QuitToMainMenu()
+        {
+            if (leaving) return;
+            leaving = true;
+            CloseMenu();
+            bool started = PhaseTransition.Go(new PhaseDestination
+            {
+                scenePath = PhaseDestination.MainMenuScene,
+                useSceneSpawn = true
+            }, Color.black);
+            if (!started) leaving = false;
         }
     }
 }
