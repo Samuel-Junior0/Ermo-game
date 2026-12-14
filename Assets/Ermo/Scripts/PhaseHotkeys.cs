@@ -62,6 +62,30 @@ namespace Ermo
             }
         }
 
+        private static PropRecord FindCisternAtRadius(ProceduralWorld world, Vector2Int chunk, Vector3 from,
+            bool specialOnly, int radius)
+        {
+            PropRecord best = null; float bestDistance = float.MaxValue;
+            for (int x = chunk.x-radius; x <= chunk.x+radius; x++)
+                for (int z = chunk.y-radius; z <= chunk.y+radius; z++)
+                {
+                    // Only the perimeter of this ring: earlier radii were
+                    // already searched and rejected.
+                    if (radius > 0 && Mathf.Abs(x-chunk.x) != radius && Mathf.Abs(z-chunk.y) != radius) continue;
+                    var coordinate = new Vector2Int(x,z);
+                    var record = world.Store.Load(coordinate) ?? world.Sampler.Generate(coordinate);
+                    foreach (var prop in record.props)
+                    {
+                        if (prop.kind != PropKind.WaterTower) continue;
+                        if (specialOnly && !WorldGeometry.IsSpecialCistern(prop.id,prop.position,world.Settings)) continue;
+                        float distance = (new Vector2(prop.position.x-from.x,prop.position.z-from.z)).sqrMagnitude;
+                        if (distance >= bestDistance) continue;
+                        bestDistance = distance; best = prop;
+                    }
+                }
+            return best;
+        }
+
         private void TeleportToCistern()
         {
             var world = walker.GetComponentInParent<ProceduralWorld>();
@@ -72,24 +96,23 @@ namespace Ermo
             }
 
             // Look at real chunk data, not only the loaded ring: the nearest
-            // cistern is often outside the streamed chunks around the player.
+            // special cistern is often outside the streamed chunks around the
+            // player. Search outward ring by ring and stop at the first ring
+            // that contains the passage.
             Vector3 from = walker.transform.position;
             Vector2Int chunk = world.Coordinate(from);
-            int radius = Mathf.Clamp(Mathf.CeilToInt(world.Settings.locationSpacing / world.Settings.chunkSize) + 1, 2, 4);
-            PropRecord best = null; float bestDistance = float.MaxValue;
-            for (int x = -radius; x <= radius; x++)
-                for (int z = -radius; z <= radius; z++)
-                {
-                    var coordinate = chunk + new Vector2Int(x, z);
-                    var record = world.Store.Load(coordinate) ?? world.Sampler.Generate(coordinate);
-                    foreach (var prop in record.props)
-                    {
-                        if (prop.kind != PropKind.WaterTower) continue;
-                        float distance = (new Vector2(prop.position.x - from.x, prop.position.z - from.z)).sqrMagnitude;
-                        if (distance >= bestDistance) continue;
-                        bestDistance = distance; best = prop;
-                    }
-                }
+            int specialRadius = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(world.Settings.specialCisternDistance,900f)/world.Settings.chunkSize),4,14);
+            PropRecord best = null;
+            for (int radius = 0; radius <= specialRadius && best == null; radius++)
+                best = FindCisternAtRadius(world,chunk,from,true,radius);
+            if (best == null)
+            {
+                int fallbackRadius = Mathf.Clamp(Mathf.CeilToInt(world.Settings.locationSpacing/world.Settings.chunkSize)+1,2,4);
+                for (int radius = 0; radius <= fallbackRadius && best == null; radius++)
+                    best = FindCisternAtRadius(world,chunk,from,false,radius);
+                if (best != null)
+                    Debug.LogWarning("Atalho 'cisterna': nenhuma especial no raio de busca; indo para uma cisterna normal.");
+            }
             if (best == null)
             {
                 Debug.LogWarning("Atalho 'cisterna': não encontrei uma cisterna próxima.");
@@ -114,7 +137,9 @@ namespace Ermo
             spot.y = world.Sampler.MeshHeight(spot.x, spot.z) + .06f;
             float yaw = Quaternion.LookRotation(new Vector3(root.x - spot.x, 0f, root.z - spot.z)).eulerAngles.y;
             walker.Teleport(spot, yaw);
-            Debug.Log($"Atalho 'cisterna': {Mathf.Sqrt(bestDistance):0} m até {best.id}.");
+            bool special = WorldGeometry.IsSpecialCistern(best.id,best.position,world.Settings);
+            float distance = Vector2.Distance(new Vector2(from.x,from.z),new Vector2(best.position.x,best.position.z));
+            Debug.Log($"Atalho 'cisterna': {distance:0} m até {best.id} ({(special ? "especial" : "normal")}).");
         }
 
         private void EnterBalneario()

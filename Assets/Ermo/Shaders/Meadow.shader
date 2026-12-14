@@ -14,6 +14,7 @@ Shader "Ermo/Meadow"
         [HideInInspector] _ErmoInteriorMin ("Room minimum", Vector) = (0,0,0,0)
         [HideInInspector] _ErmoInteriorMax ("Room maximum", Vector) = (0,0,0,0)
         [HideInInspector] _ErmoInteriorCeiling ("Pitched room ceiling", Vector) = (0,0,0,0)
+        [HideInInspector] _ErmoInteriorCylinder ("Round room", Vector) = (0,0,0,0)
         [HideInInspector] _ErmoPortalCount ("Room openings", Integer) = 0
     }
     SubShader
@@ -46,6 +47,7 @@ Shader "Ermo/Meadow"
                 float4 _ErmoInteriorMin;
                 float4 _ErmoInteriorMax;
                 float4 _ErmoInteriorCeiling;
+                float4 _ErmoInteriorCylinder;
                 float4x4 _ErmoInteriorWorldToLocal;
                 int _ErmoPortalCount;
                 float4 _ErmoPortalMin[8];

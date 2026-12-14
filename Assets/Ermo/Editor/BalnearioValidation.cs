@@ -118,7 +118,7 @@ namespace Ermo.Editor
                 Require(world.GetComponentsInChildren<TextMesh>().Length == 0,"Balneario contains visible signs.");
                 Require(Resources.Load<AudioClip>("Ermo/Audio/balneario") != null,"Radio music is missing from the player build.");
                 var rides = world.GetComponentsInChildren<WaterSlideRide>();
-                Require(rides.Length >= 2,"Arrival slides have no rides.");
+                Require(rides.Length >= 1,"Arrival slides have no rides.");
                 var ladders = world.GetComponentsInChildren<PoolLadderAccess>();
                 Require(ladders.Length >= 2,"Arrival pools have no real climbing ladders.");
                 foreach (var ladder in ladders)

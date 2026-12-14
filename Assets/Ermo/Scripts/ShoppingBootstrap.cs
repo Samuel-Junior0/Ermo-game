@@ -201,9 +201,9 @@ namespace Ermo
         {
             if (GameInput.UsingGamepad)
                 return "Analógico esq.  caminhar    LB  correr    A  pular    Analógico dir.  olhar\n" +
-                       "X  interagir    Y  interface    Start  opções    B  voltar";
+                       "R3  agachar    X  interagir    Y  interface    Start  opções    B  voltar";
             return "WASD  caminhar    SHIFT  correr    ESPAÇO  pular    MOUSE  olhar\n" +
-                   "E  interagir    H  interface    ESC  opções";
+                   "CTRL  agachar    E  interagir    H  interface    ESC  opções";
         }
 
         private void OnGUI()

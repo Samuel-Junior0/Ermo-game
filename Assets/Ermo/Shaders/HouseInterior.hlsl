@@ -10,12 +10,31 @@ float3 ErmoRoomLighting(float3 world, float3 normal, float3 sunDirection)
     // Sample air on the visible side, including doors/shutters recessed into the .25 m walls.
     // Outward-facing facade normals move OUT of the room, not through the wall into it.
     float3 air = positionLS + localNormal * .15;
-    if (any(air < _ErmoInteriorMin.xyz) || any(air > _ErmoInteriorMax.xyz)) return float3(1, 1, 0);
-    if (_ErmoInteriorCeiling.w > .5 &&
-        air.y > _ErmoInteriorCeiling.y - abs(air.x - _ErmoInteriorCeiling.x) * _ErmoInteriorCeiling.z)
-        return float3(1, 1, 0);
-    // A sloping roof's exterior can lie over the room footprint, but is NOT an interior surface.
-    if (_ErmoInteriorRoof > .5 && localNormal.y >= -.05) return float3(1, 1, 0);
+    if (_ErmoInteriorCylinder.z > .001)
+    {
+        // Round tanks (cisterns): the box above would swallow the whole dome,
+        // so use the actual inner volume. Outward-facing shell faces and the
+        // dome above the rim stay in daylight even when they fall inside it.
+        float2 offset = air.xz - _ErmoInteriorCylinder.xy;
+        float2 surface = positionLS.xz - _ErmoInteriorCylinder.xy;
+        float radius = _ErmoInteriorCylinder.z;
+        if (dot(offset, offset) > radius * radius) return float3(1, 1, 0);
+        if (air.y < _ErmoInteriorMin.y || air.y > _ErmoInteriorMax.y) return float3(1, 1, 0);
+        float normalLength = length(localNormal.xz);
+        if (normalLength > .01 &&
+            dot(localNormal.xz / normalLength, surface / max(length(surface), .0001)) > .12)
+            return float3(1, 1, 0);
+        if (localNormal.y > .15) return float3(1, 1, 0);
+    }
+    else
+    {
+        if (any(air < _ErmoInteriorMin.xyz) || any(air > _ErmoInteriorMax.xyz)) return float3(1, 1, 0);
+        if (_ErmoInteriorCeiling.w > .5 &&
+            air.y > _ErmoInteriorCeiling.y - abs(air.x - _ErmoInteriorCeiling.x) * _ErmoInteriorCeiling.z)
+            return float3(1, 1, 0);
+        // A sloping roof's exterior can lie over the room footprint, but is NOT an interior surface.
+        if (_ErmoInteriorRoof > .5 && localNormal.y >= -.05) return float3(1, 1, 0);
+    }
 
     // Retain a little readable fill even with every aperture shut.
     float ambient = .10;

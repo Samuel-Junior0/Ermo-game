@@ -9,6 +9,9 @@ namespace Ermo
         private float envelope;
         private AudioSource source;
         private float startOffset;
+        private bool stuck;
+        private float loopStart, loopEnd, chimeTimer;
+        private AudioSource chime;
         private void OnAudioFilterRead(float[] data, int channels)
         {
             for (int i = 0; i < data.Length; i++)
@@ -36,6 +39,42 @@ namespace Ermo
         {
             if (source == null || source.clip == null) return;
             source.time = startOffset*source.clip.length; source.Play();
+        }
+
+        // The special slide's radio is locked inside a few seconds of the
+        // park tape, and the supermarket call bleeds through the same speaker.
+        public void InitializeSpecial(float offset, float loopSeconds)
+        {
+            Initialize(offset);
+            stuck = true;
+            loopStart = offset*source.clip.length;
+            loopEnd = Mathf.Min(source.clip.length,loopStart+Mathf.Max(.5f,loopSeconds));
+            source.loop = false;
+            source.time = loopStart;
+            chimeTimer = 1.4f;
+            var speaker = new GameObject("Atacarejo call inside the radio");
+            speaker.transform.SetParent(transform,false);
+            chime = speaker.AddComponent<AudioSource>();
+            chime.playOnAwake = false; chime.loop = false; chime.spatialBlend = 1f;
+            chime.minDistance = 1.5f; chime.maxDistance = 23f; chime.volume = .34f;
+            chime.rolloffMode = AudioRolloffMode.Logarithmic; chime.dopplerLevel = 0f;
+            chime.clip = AtacarejoSounds.Chime;
+            speaker.AddComponent<AudioHighPassFilter>().cutoffFrequency = 420f;
+            speaker.AddComponent<AudioLowPassFilter>().cutoffFrequency = 2400f;
+            speaker.AddComponent<AudioDistortionFilter>().distortionLevel = .18f;
+        }
+
+        private void Update()
+        {
+            if (!stuck || source == null) return;
+            if (source.time >= loopEnd || source.time < loopStart-.05f) source.time = loopStart;
+            chimeTimer -= Time.deltaTime;
+            if (chime != null && chimeTimer <= 0f)
+            {
+                chimeTimer = 9.5f;
+                chime.pitch = .92f;
+                chime.Play();
+            }
         }
     }
 }

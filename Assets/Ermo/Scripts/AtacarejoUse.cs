@@ -28,8 +28,10 @@ namespace Ermo
             bool solid = Physics.Raycast(ray, out var hit, Reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             var door = solid ? hit.collider.GetComponentInParent<ColdDoor>() : null;
             var exit = solid ? hit.collider.GetComponentInParent<AtacarejoExitDoor>() : null;
-            if (door == null && exit == null) door = OpenDoorInFrame(ray, solid ? hit.distance + .05f : Reach);
-            if (door != null) { Target = door; PromptText = door.Prompt; }
+            var freezer = solid ? hit.collider.GetComponentInParent<FreezerPortal>() : null;
+            if (door == null && exit == null && freezer == null) door = OpenDoorInFrame(ray, solid ? hit.distance + .05f : Reach);
+            if (freezer != null) { Target = freezer; PromptText = freezer.Prompt; }
+            else if (door != null) { Target = door; PromptText = door.Prompt; }
             else if (exit != null) { Target = exit; PromptText = exit.Prompt; }
             return Target;
         }
@@ -40,6 +42,9 @@ namespace Ermo
             {
                 case ColdDoor door:
                     door.Toggle(walker.View.transform.position);
+                    return true;
+                case FreezerPortal freezer:
+                    freezer.Use();
                     return true;
                 case AtacarejoExitDoor exit:
                     Target = null; PromptText = null;

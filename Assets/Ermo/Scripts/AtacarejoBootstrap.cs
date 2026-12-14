@@ -14,9 +14,11 @@ namespace Ermo
         [SerializeField] Shader lensShader;
 
         [Header("Chegada no mercado (coordenadas da planta)")]
-        [Tooltip("Onde o jogador acorda. Padrão: vestíbulo, diante dos caixas. A porta SAÍDA também devolve para cá.")]
+        [Tooltip("Chegada ao abrir a cena diretamente. Pelo Balneário o jogador acorda no freezer.")]
         [SerializeField] Vector3 arrival = AtacarejoLayout.Spawn;
         [SerializeField] float arrivalYaw;
+        [Tooltip("A porta SAÍDA falsa devolve ao vestíbulo, não ao freezer.")]
+        [SerializeField] Vector3 loopArrival = AtacarejoLayout.Spawn;
 
         [Header("Próxima fase (entrada de funcionários, atrás da câmara 13)")]
         [SerializeField] PhaseDestination nextPhase = new PhaseDestination();
@@ -42,7 +44,13 @@ namespace Ermo
             if (walker == null) { walker = CreatePlayer(); ownsPlayer = true; }
             if (walker.GetComponent<AtacarejoUse>() == null) walker.gameObject.AddComponent<AtacarejoUse>();
             PauseMenu.Attach(walker.gameObject, walker, "A T A C A R E J O");
-            world.Begin(walker, Settings, arrival, arrivalYaw, nextPhase);
+            // The vortex asks for the freezer threshold; every other load
+            // (direct scene, menu, validation) keeps the configured arrival.
+            bool freezerArrival = FreezerArrival.ConsumeRequest();
+            Vector3 spawn = freezerArrival ? FreezerArrival.ArrivalPoint : arrival;
+            float yaw = freezerArrival ? FreezerArrival.ArrivalYaw : arrivalYaw;
+            Vector3 loop = loopArrival == Vector3.zero ? AtacarejoLayout.Spawn : loopArrival;
+            world.Begin(walker, Settings, spawn, yaw, nextPhase, loop, freezerArrival);
         }
 
         // Same rig as the meadow's ErmoBootstrap: walker, hands-free camera

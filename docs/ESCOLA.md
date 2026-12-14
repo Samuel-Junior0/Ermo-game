@@ -32,7 +32,7 @@ Em Play, as teclas **1–6** pulam para sítios, balneário, atacarejo, escola, 
 | Tile do módulo | 4 × 4 m |
 | Distância entre corredores | 12 m (3 tiles) |
 | Chunk | 24 m (6 × 6 tiles) |
-| Chunks carregados | 3 × 3 ao redor do jogador (a sala especial pode pinar mais um ou dois até a entrada) |
+| Chunks carregados | 5 × 5 ao redor do jogador (a sala especial pode pinar mais um ou dois até a entrada) |
 | Altura do pé-direito | 3,0 m (A), 3,2 m (C), 3,4 m (B) |
 
 A regra é global: existe corredor onde `célula % 3 == 0` em X ou em Z, e cruzamento onde as duas divisões acontecem. Por isso dois chunks vizinhos sempre concordam na emenda — a borda de um chunk cai sempre sobre um cruzamento.

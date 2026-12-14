@@ -129,7 +129,7 @@ namespace Ermo
             if (showInfo && !walker.MenuOpen && !(walker.GetComponentInParent<WaterPassage>()?.InWaterWorld ?? false))
             {
                 if (Time.unscaledTime - startedAt < 14)
-                    GUI.Label(new Rect(28, height - 62, 650, 48), "WASD  caminhar    SHIFT  correr    ESPAÇO  pular    MOUSE  olhar\nESC / F1  pausa    H  interface", small);
+                    GUI.Label(new Rect(28, height - 62, 650, 48), "WASD  caminhar    SHIFT  correr    ESPAÇO  pular    MOUSE  olhar\nCTRL  agachar    ESC / F1  pausa    H  interface", small);
             }
             DrawIntroFade(width, height);
         }

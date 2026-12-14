@@ -40,6 +40,12 @@ namespace Ermo
         private float poolStepFrom, poolStepTo, poolStepElapsed, poolStepDuration, poolStepPause;
         private bool poolStepActive;
         private readonly StepCadence waterCadence = new StepCadence();
+        private float cisternLensAmount, cisternSkyAmount;
+        private Light cisternBaseSun;
+        private float cisternBaseSunIntensity, cisternBaseFogDensity;
+        private Color cisternBaseSunColor, cisternBaseFogColor, cisternBaseHazeColor;
+        private Vector4 cisternBaseDistanceFog;
+        private bool cisternAtmosphereCaptured;
         private GUIStyle prompt;
         private Vector3 previousHead;
         private bool mantling;
@@ -57,6 +63,7 @@ namespace Ermo
                 breezeFilter = rural.Breeze.GetComponent<AudioLowPassFilter>();
             previousHead = player.View.transform.position;
             previousWaterPosition = player.transform.position;
+            CaptureCisternAtmosphere();
             // The Balneário is no longer preloaded with the Sítios. It is only
             // requested when the player actually jumps into a water tower.
         }
@@ -96,6 +103,7 @@ namespace Ermo
             }
             foreach (var access in CisternAccess.Live) access.Tick(Time.deltaTime,walker);
             TickCisternAmbience();
+            TickCisternLens();
             if (State == PassageState.Climbing) { TickLadder(); return; }
             if (State == PassageState.Diving || State == PassageState.Emerging || State == PassageState.Soaking) { TickCrossing(); return; }
             if (State == PassageState.WaterWorld)
@@ -118,7 +126,23 @@ namespace Ermo
             cisternCandidate = null;
             foreach (var access in CisternAccess.Live)
                 if (access.NearHatch(walker.transform.position)) { cisternCandidate = access; break; }
-            if (cisternCandidate != null && (cisternCandidate.IsOpen || cisternCandidate.IsOpening) && walker.VerticalSpeed < -.5f)
+            if (cisternCandidate != null && GameInput.InteractPressed())
+            {
+                if (!cisternCandidate.IsOpen && !cisternCandidate.IsOpening && !cisternCandidate.IsClosing)
+                {
+                    cisternCandidate.Open();
+                    return;
+                }
+                if (cisternCandidate.IsOpen && !cisternCandidate.IsClosing)
+                {
+                    Vector3 head = walker.View.transform.position-cisternCandidate.OpeningCenter;
+                    bool insideOpening = Mathf.Abs(head.x) < .9f && Mathf.Abs(head.z) < .9f &&
+                        head.y < .9f && head.y > -1.6f;
+                    if (!insideOpening) { cisternCandidate.Close(); return; }
+                }
+            }
+            if (cisternCandidate != null && (cisternCandidate.IsOpen || cisternCandidate.IsOpening) &&
+                !cisternCandidate.IsClosing && walker.VerticalSpeed < -.5f)
             {
                 Vector3 head = walker.View.transform.position-cisternCandidate.OpeningCenter;
                 if (head.y < .45f && head.y > -1.5f && new Vector2(head.x,head.z).magnitude < .8f)
@@ -168,6 +192,7 @@ namespace Ermo
             SceneManager.MoveGameObjectToScene(gameObject, destination.gameObject.scene);
             if (sourceEnvironment != null) sourceEnvironment.SetActive(false);
             SceneManager.SetActiveScene(destination.gameObject.scene);
+            ResetCisternLens();
             destination.ActivateEnvironment();
             destination.Follow(walker.transform);
             var rural = walker.GetComponent<RuralAudio>();
@@ -185,6 +210,8 @@ namespace Ermo
         private void TickWaterSteps()
         {
             if (walker.TraversalActive) { previousWaterPosition = walker.transform.position; waterCadence.Reset(); return; }
+            // Swimming under the surface should not play walking splashes.
+            if (walker.HeadUnderwater) { previousWaterPosition = walker.transform.position; waterCadence.Reset(); return; }
             Vector3 position = walker.transform.position;
             float distance = Vector2.Distance(new Vector2(position.x,position.z),
                 new Vector2(previousWaterPosition.x,previousWaterPosition.z));
@@ -417,6 +444,84 @@ namespace Ermo
             breezeFilter.cutoffFrequency = Mathf.MoveTowards(breezeFilter.cutoffFrequency,target,Time.deltaTime*6000f);
         }
 
+        private void CaptureCisternAtmosphere()
+        {
+            cisternBaseSun = RenderSettings.sun;
+            if (cisternBaseSun != null)
+            {
+                cisternBaseSunIntensity = cisternBaseSun.intensity;
+                cisternBaseSunColor = cisternBaseSun.color;
+            }
+            cisternBaseFogDensity = RenderSettings.fogDensity;
+            cisternBaseFogColor = RenderSettings.fogColor;
+            cisternBaseHazeColor = Shader.GetGlobalColor("_ErmoHazeColor");
+            cisternBaseDistanceFog = Shader.GetGlobalVector("_ErmoDistanceFog");
+            cisternAtmosphereCaptured = true;
+        }
+
+        // Proximity to the passage bends the camera lens and gradually clears
+        // the sky. No extra glow meshes or lights: the world itself changes.
+        private void TickCisternLens()
+        {
+            if (!cisternAtmosphereCaptured || walker == null) return;
+            if (State == PassageState.WaterWorld || State == PassageState.Emerging || sourceReleased)
+            {
+                cisternLensAmount = Mathf.MoveTowards(cisternLensAmount,0,Time.deltaTime*3f);
+                cisternSkyAmount = Mathf.MoveTowards(cisternSkyAmount,0,Time.deltaTime*2f);
+                Shader.SetGlobalFloat("_ErmoLensAmount",cisternLensAmount);
+                Shader.SetGlobalFloat("_ErmoCisternSun",cisternSkyAmount);
+                return;
+            }
+            float nearest = float.MaxValue;
+            Vector3 opening = Vector3.zero;
+            bool found = false;
+            foreach (var access in CisternAccess.Live)
+            {
+                if (!access.Special) continue;
+                float distance = Vector3.Distance(walker.View.transform.position,access.OpeningCenter);
+                if (distance >= nearest) continue;
+                nearest = distance; opening = access.OpeningCenter; found = true;
+            }
+            float target = found ? Mathf.Clamp01(1-Mathf.InverseLerp(4f,18f,nearest)) : 0f;
+            float sx = .5f, sy = .5f;
+            if (found)
+            {
+                Vector3 viewport = walker.View.WorldToViewportPoint(opening);
+                if (viewport.z > 0) { sx = Mathf.Clamp01(viewport.x); sy = Mathf.Clamp01(viewport.y); }
+                else target *= .35f;
+            }
+            cisternLensAmount = Mathf.MoveTowards(cisternLensAmount,target,Time.deltaTime*2.2f);
+            cisternSkyAmount = Mathf.MoveTowards(cisternSkyAmount,target,Time.deltaTime*1.4f);
+            Shader.SetGlobalFloat("_ErmoLensAmount",cisternLensAmount);
+            Shader.SetGlobalVector("_ErmoLensCenter",new Vector4(sx,sy,0,0));
+            Shader.SetGlobalFloat("_ErmoCisternSun",cisternSkyAmount);
+            ApplyCisternSunnyAtmosphere(cisternSkyAmount);
+        }
+
+        private void ApplyCisternSunnyAtmosphere(float amount)
+        {
+            if (cisternBaseSun != null)
+            {
+                cisternBaseSun.intensity = Mathf.Lerp(cisternBaseSunIntensity,cisternBaseSunIntensity*1.45f,amount);
+                cisternBaseSun.color = Color.Lerp(cisternBaseSunColor,new Color(1f,.93f,.80f),amount);
+            }
+            RenderSettings.fogDensity = Mathf.Lerp(cisternBaseFogDensity,cisternBaseFogDensity*.55f,amount);
+            RenderSettings.fogColor = Color.Lerp(cisternBaseFogColor,new Color(.92f,.80f,.64f),amount);
+            Color haze = Color.Lerp(cisternBaseHazeColor,new Color(.95f,.83f,.68f).linear,amount);
+            Shader.SetGlobalColor("_ErmoHazeColor",haze);
+            Vector4 fog = cisternBaseDistanceFog;
+            fog.x = Mathf.Lerp(cisternBaseDistanceFog.x,cisternBaseDistanceFog.x*.55f,amount);
+            Shader.SetGlobalVector("_ErmoDistanceFog",fog);
+        }
+
+        private void ResetCisternLens()
+        {
+            cisternLensAmount = cisternSkyAmount = 0f;
+            Shader.SetGlobalFloat("_ErmoLensAmount",0f);
+            Shader.SetGlobalFloat("_ErmoCisternSun",0f);
+            if (cisternAtmosphereCaptured) ApplyCisternSunnyAtmosphere(0f);
+        }
+
         private void TickCrossing()
         {
             elapsed += Time.deltaTime;
@@ -465,6 +570,9 @@ namespace Ermo
         private void OnDisable()
         {
             if (Effects != null) Effects.Tick(0,true,0);
+            Shader.SetGlobalFloat("_ErmoLensAmount",0f);
+            Shader.SetGlobalFloat("_ErmoCisternSun",0f);
+            if (!sourceReleased) ResetCisternLens();
         }
 
         private void TickSoak()
@@ -526,6 +634,7 @@ namespace Ermo
             SceneManager.MoveGameObjectToScene(gameObject,destination.gameObject.scene);
             sourceEnvironment.SetActive(false);
             SceneManager.SetActiveScene(destination.gameObject.scene);
+            ResetCisternLens();
             destination.ActivateEnvironment();
             destination.Follow(walker.transform);
             var rural = walker.GetComponent<RuralAudio>();
@@ -547,6 +656,18 @@ namespace Ermo
                 if (soakLeaving) return;
                 if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
                 GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),"E — sair da cisterna",prompt);
+                return;
+            }
+            if (cisternCandidate != null && !cisternCandidate.IsOpening && !cisternCandidate.IsClosing)
+            {
+                Vector3 head = walker.View.transform.position-cisternCandidate.OpeningCenter;
+                bool insideOpening = Mathf.Abs(head.x) < .9f && Mathf.Abs(head.z) < .9f &&
+                    head.y < .9f && head.y > -1.6f;
+                if (cisternCandidate.IsOpen && insideOpening) return;
+                if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
+                string action = cisternCandidate.IsOpen ? "fechar tampa da cisterna" : "abrir tampa da cisterna";
+                GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),
+                    $"[{GameInput.InteractPrompt}] {action}",prompt);
                 return;
             }
             if (candidate == null && poolCandidate == null && State != PassageState.Climbing) return;

@@ -13,7 +13,7 @@ namespace Ermo
     public sealed class SchoolWorld : MonoBehaviour
     {
         public const string ScenePath = "Assets/Ermo/Scenes/Escola.unity";
-        public const int ViewRadius = 1;
+        public const int ViewRadius = 2;
         const int StepsPerFrame = 8;
         const float AheadDistance = 10f;
         const int RebaseChunks = 4;

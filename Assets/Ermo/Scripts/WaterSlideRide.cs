@@ -17,11 +17,15 @@ namespace Ermo
         private bool transitionToAtacarejo;
         private bool transitionStarted;
         private AudioSource rush;
+        private TobogaSequence specialExit;
+        private System.Action skyEnd;
+        private bool skyEnded;
 
         public void Initialize(List<Vector3> points, float waterSurface, float poolFloor, bool transitionAtEnd = false, AudioClip rushClip = null)
         {
             path = points.ToArray(); surface = waterSurface; floor = poolFloor;
             transitionToAtacarejo = transitionAtEnd;
+            skyEnded = false;
             distances = new float[path.Length];
             for (int i = 1; i < path.Length; i++) distances[i] = distances[i-1]+Vector3.Distance(path[i-1],path[i]);
             // The flume itself is a reverberant pipe: keep an intimate 3D rush
@@ -57,6 +61,32 @@ namespace Ermo
         }
         public Vector3 Launch => transform.TransformPoint(path[0]-Vector3.up*1.12f);
         public bool Riding => riding;
+
+        // The special park lane hands the same rig to the sky sequence.
+        public void SetSpecialExit(TobogaSequence sequence) => specialExit = sequence;
+        // The sky lane hands the rig to the vortex when the dark water closes.
+        public void SetSkyEnd(System.Action action) => skyEnd = action;
+
+        // Used by the sequence for both hand-offs: keep the traversal alive,
+        // only stop the current path. The caller already posed the walker.
+        public void StopRide(bool endTraversal)
+        {
+            riding = false; diving = false;
+            if (rush != null) rush.Stop();
+            if (endTraversal && walker != null) walker.EndTraversal();
+        }
+
+        public void BeginRide(FirstPersonWalker player, float initialSpeed)
+        {
+            if (path == null || player == null) return;
+            walker = player;
+            if (!player.TraversalActive) player.BeginTraversal(true);
+            entry = transform.InverseTransformPoint(player.transform.position);
+            distance = 0; diveTime = 0; riding = true; diving = false;
+            speed = Mathf.Max(2f, initialSpeed);
+            transitionStarted = false; skyEnded = false;
+            if (rush != null) { rush.time = 0; rush.Play(); }
+        }
         public bool TryBegin(FirstPersonWalker player)
         {
             if (path == null || riding || player == null || Vector3.Distance(player.transform.position,Launch) > 2.1f || !player.BeginTraversal(true)) return false;
@@ -81,6 +111,13 @@ namespace Ermo
             distance += speed*dt;
             if (distance >= distances[distances.Length-1])
             {
+                // The special lane leaves the park instead of diving into the
+                // runout; the closed tube hides the hand-off to the sky.
+                if (specialExit != null)
+                {
+                    specialExit.Enter(walker,this);
+                    return;
+                }
                 diving = true; diveTime = 0; diveStart = path[path.Length-1]-Vector3.up*1.08f;
                 // Remain inside the runout pool instead of launching across its far wall.
                 diveEnd = diveStart; diveEnd.y = floor+.025f;
@@ -100,6 +137,13 @@ namespace Ermo
             bool submerged = p.y+eye < surface;
             var passage = walker.GetComponent<WaterPassage>();
             passage?.SetSlideImmersion(submerged);
+            // The sky lane's dark water starts the vortex instead of the old
+            // direct phase change.
+            if (submerged && skyEnd != null && !skyEnded)
+            {
+                skyEnded = true;
+                skyEnd();
+            }
             // Start the phase change on the first face-first water impact, so the
             // splash/water-on-lens effect leads directly into the blackout.
             if (submerged && transitionToAtacarejo && !transitionStarted)

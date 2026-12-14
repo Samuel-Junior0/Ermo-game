@@ -515,7 +515,8 @@ namespace Ermo
                 GUI.color = new Color(.94f, .97f, .83f, .75f);
                 GUI.Label(new Rect(20f, height - 46f, width - 40f, 30f),
                     GameInput.MovePrompt + "  caminhar     " + GameInput.LookPrompt + "  olhar     " +
-                    GameInput.InteractPrompt + "  interagir     " + GameInput.PausePrompt + "  pausa", hintStyle);
+                    GameInput.InteractPrompt + "  interagir     " + GameInput.CrouchPrompt + "  agachar     " +
+                    GameInput.PausePrompt + "  pausa", hintStyle);
                 GUI.color = Color.white;
             }
 

@@ -47,6 +47,7 @@ namespace Ermo
         Transform player;
         FirstPersonWalker walker;
         Vector3 arrivalLayout;
+        Vector3 loopArrivalLayout;
         float arrivalYaw;
         PhaseDestination nextPhase;
         AtacarejoAudio sound;
@@ -60,6 +61,7 @@ namespace Ermo
         public Vector2Int CurrentSector { get; private set; }
         public int LoadedSectorCount => sectors.Count;
         public Vector3 Arrival => LayoutToWorld(arrivalLayout);
+        public AtacarejoKit Kit => kit;
         public AtacarejoAudio Sound => sound;
         public AtacarejoAnnouncer Announcer => announcer;
 
@@ -74,10 +76,11 @@ namespace Ermo
         }
 
         // Called once by AtacarejoBootstrap with the player and the phase settings.
-        public void Begin(FirstPersonWalker player, WorldSettings settings, Vector3 arrival, float yaw, PhaseDestination next)
+        public void Begin(FirstPersonWalker player, WorldSettings settings, Vector3 arrival, float yaw, PhaseDestination next, Vector3 loopArrival, bool freezerArrival)
         {
             walker = player;
             arrivalLayout = arrival;
+            loopArrivalLayout = loopArrival;
             arrivalYaw = yaw;
             nextPhase = next;
             Generate(settings != null ? settings.seed : "ermo-001");
@@ -85,6 +88,13 @@ namespace Ermo
             ApplyAtmosphere(player.View);
             player.SetSlidePose(Arrival, arrivalYaw, 30f, 1.12f);
             Physics.SyncTransforms();
+            if (freezerArrival)
+            {
+                var portal = new GameObject("Freezer arrival portal");
+                portal.transform.SetParent(transform,false);
+                var freezer = portal.AddComponent<FreezerArrival>();
+                freezer.Build(this, player, arrivalLayout, arrivalYaw);
+            }
             sound.Begin(player, settings, announcer);
             announcer.Begin(this, player, () => sound.Volume);
         }
@@ -107,8 +117,8 @@ namespace Ermo
             walker.BeginTraversal(true);
             var fade = ScreenFade.Instance;
             yield return fade.To(1f, 1.1f, LoopFade);
-            BuildAround(arrivalLayout);
-            walker.SetSlidePose(Arrival, arrivalYaw, -3f, 1.65f);
+            BuildAround(loopArrivalLayout);
+            walker.SetSlidePose(LayoutToWorld(loopArrivalLayout), 0f, -3f, 1.65f);
             Physics.SyncTransforms();
             walker.EndTraversal();
             sound.ResetFeet();

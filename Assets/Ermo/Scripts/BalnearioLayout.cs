@@ -57,6 +57,16 @@ namespace Ermo
         public readonly int slidePool = -1;
         public readonly bool playground, waterfall, raisedGarden;
         public readonly Vector2 tower;
+        // The flume kit varies per sector: a taller or shorter tower, more or
+        // fewer spiral turns, and an optional open-top run. The arrival keeps
+        // the original canonical slide so the first descent stays readable.
+        public readonly int slideVariant;
+        public readonly float slideHeight;
+        public readonly float slideTurns;
+        public readonly float slideOpenAt;
+        public readonly bool slideSpecial;
+        public const float SpecialSlideDistance = 300f;
+        public const float SpecialSlideChance = .22f;
         private readonly System.Random random;
         private readonly int worldHash;
         public bool IsArrival => coordinate == Vector2Int.zero;
@@ -87,6 +97,24 @@ namespace Ermo
                 AddPool(new Vector2(Range(36,40),Range(-38,-34)),new Vector2(16,9),2);
                 pools[slidePool].depth = SlidePoolDepth;
                 tower = pools[slidePool].center+new Vector2(20,51);
+                // The arrival keeps the canonical closed spiral. Every other
+                // slide sector rolls its own height, curvature and open top.
+                if (IsArrival)
+                {
+                    slideVariant = 1;
+                    slideHeight = 11.45f;
+                    slideTurns = 1f;
+                    slideOpenAt = 1f;
+                }
+                else
+                {
+                    slideVariant = (int)(((uint)seed >> 3) % 3u);
+                    slideHeight = 9.45f + slideVariant * 2.5f;
+                    slideTurns = 1.25f + slideVariant * .5f;
+                    slideOpenAt = slideVariant == 0 ? 1f : slideVariant == 1 ? .78f : .6f;
+                }
+                slideSpecial = IsSpecialSlide();
+                if (slideSpecial) slideOpenAt = 1f;
             }
             int desired = IsArrival ? 3 : random.Next(2,5);
             for (int attempt = 0; attempt < 150 && pools.Count < desired; attempt++)
@@ -149,6 +177,17 @@ namespace Ermo
                     TrySite(anchor+new Vector2(Range(-4,4),Range(-4,4)),member == 0 ? 2 : 3,
                         member == 0 ? 1.7f : 1.05f,Range(0,360),Range(.8f,1.35f));
             }
+        }
+        // The passage is rare and only exists after the player has left the
+        // familiar ring around the arrival. It is deterministic per sector, so
+        // returning to a discarded sector shows the same special slide.
+        private bool IsSpecialSlide()
+        {
+            if (slidePool < 0 || IsArrival) return false;
+            Vector2 point = new Vector2(coordinate.x*SectorSize+tower.x,coordinate.y*SectorSize+tower.y);
+            if (point.magnitude < SpecialSlideDistance) return false;
+            uint roll = (uint)Hash(worldHash+"/toboga-especial/"+coordinate.x+"/"+coordinate.y)%1000u;
+            return roll < (uint)Mathf.RoundToInt(SpecialSlideChance*1000f);
         }
         private float Range(float a, float b) => Mathf.Lerp(a,b,(float)random.NextDouble());
         // Depth is derived from seed/coordinate instead of the placement RNG so the

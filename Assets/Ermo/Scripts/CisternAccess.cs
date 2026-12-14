@@ -13,7 +13,8 @@ namespace Ermo
         public static readonly List<CisternAccess> Live = new List<CisternAccess>();
 
         public bool IsOpen => openAmount >= .999f;
-        public bool IsOpening => opening;
+        public bool IsOpening => openTarget > .5f && openAmount < .999f;
+        public bool IsClosing => openTarget < .5f && openAmount > .001f;
         public Vector3 OpeningCenter { get; private set; }
         public Vector3 EntryPoint => OpeningCenter+Vector3.up*.18f;
         // The pose moves the feet, but only the camera is seen: aim the eye just
@@ -45,17 +46,47 @@ namespace Ermo
         private Vector3 lidBasePosition;
         private bool wet;
         private float waterSurfaceY, waterBottomY;
-        private Light glow;
         private AudioSource water;
         private AudioSource creak;
         private AudioSource music;
+        private static AudioClip dripClip;
         private AudioClip creakClip, thudClip;
-        private float openAmount, openElapsed;
+        private float openAmount, openTarget;
         private bool opening;
         private float closeness, volume = .7f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetRegistry() => Live.Clear();
+
+        // Ordinary cisterns get sparse drips instead of a flowing-water loop.
+        private static AudioClip DripClip()
+        {
+            if (dripClip != null) return dripClip;
+            const int rate = 22050;
+            const float length = 4.4f;
+            int count = Mathf.RoundToInt(rate*length);
+            var data = new float[count];
+            float[] times = { .25f, 1.1f, 1.75f, 2.8f, 3.35f, 4.05f };
+            float[] frequencies = { 1250f, 950f, 1500f, 820f, 1320f, 1050f };
+            for (int drip = 0; drip < times.Length; drip++)
+            {
+                int start = Mathf.RoundToInt(times[drip]*rate);
+                float frequency = frequencies[drip];
+                int tail = Mathf.RoundToInt(rate*.18f);
+                for (int i = 0; i < tail && start+i < count; i++)
+                {
+                    float t = i/(float)rate;
+                    float envelope = Mathf.Exp(-t*38f);
+                    // A short downward chirp: the classic "plink" of a drop.
+                    float phase = 2*Mathf.PI*(frequency*t-900f*t*t);
+                    data[start+i] += Mathf.Sin(phase)*envelope*.16f;
+                    data[start+i] += Mathf.Sin(2*Mathf.PI*2100f*t)*envelope*.028f;
+                }
+            }
+            dripClip = AudioClip.Create("Cistern drips",count,1,rate,false);
+            dripClip.SetData(data,0);
+            return dripClip;
+        }
 
         private void OnEnable() { if (Application.isPlaying && !Live.Contains(this)) Live.Add(this); }
         private void OnDisable() => Live.Remove(this);
@@ -73,9 +104,12 @@ namespace Ermo
             waterBottomY = waterBottom;
             volume = settings != null ? settings.audioVolume : .7f;
 
-            if (settings != null && settings.waterfallClip != null)
+            AudioClip waterClip = special
+                ? (settings != null ? settings.waterfallClip : null)
+                : DripClip();
+            if (waterClip != null)
             {
-                var source = new GameObject("Water far below the hatch");
+                var source = new GameObject(special ? "Water far below the hatch" : "Drips inside the cistern");
                 source.transform.SetParent(parent,false);
                 source.transform.position = wet
                     ? new Vector3(openingCenter.x,waterSurfaceY,openingCenter.z)
@@ -83,13 +117,14 @@ namespace Ermo
                 water = source.AddComponent<AudioSource>();
                 water.playOnAwake = false; water.loop = true; water.spatialBlend = 1;
                 water.rolloffMode = AudioRolloffMode.Logarithmic;
-                water.minDistance = 1.4f; water.maxDistance = 26f;
-                water.dopplerLevel = 0; water.clip = settings.waterfallClip;
+                water.minDistance = special ? 1.4f : 1.8f;
+                water.maxDistance = special ? 26f : 20f;
+                water.dopplerLevel = 0; water.clip = waterClip;
                 water.volume = 0;
                 var filter = source.AddComponent<AudioLowPassFilter>();
                 // Only the passage keeps the hollow, heavily muffled water. An
-                // ordinary cistern sounds like water in a concrete tank.
-                filter.cutoffFrequency = special ? 620f : 2400f;
+                // ordinary cistern has sparse drips in a concrete tank.
+                filter.cutoffFrequency = special ? 620f : 5200f;
                 if (Application.isPlaying) water.Play();
             }
 
@@ -123,26 +158,28 @@ namespace Ermo
             creakClip = Resources.Load<AudioClip>("Ermo/Audio/door_open");
             thudClip = Resources.Load<AudioClip>("Ermo/Audio/door_close");
 
-            var lightObject = new GameObject("Sunlight from the cistern");
-            lightObject.transform.SetParent(parent,false);
-            lightObject.transform.position = openingCenter+Vector3.down*.25f;
-            glow = lightObject.AddComponent<Light>();
-            glow.type = LightType.Point;
-            glow.color = special ? new Color(.34f,.78f,1f) : new Color(1f,.93f,.78f);
-            glow.range = special ? 9f : 7f; glow.intensity = 0; glow.shadows = LightShadows.None;
-            glow.renderMode = LightRenderMode.ForcePixel;
-
             ApplyLidPose(0f, 0f, 0f);
         }
 
         public void Open()
         {
-            if (opening || IsOpen) return;
-            opening = true; openElapsed = 0f;
+            if (openTarget >= 1f) return;
+            openTarget = 1f; opening = true;
             if (creak != null && creakClip != null)
             {
                 creak.pitch = .58f;
                 creak.PlayOneShot(creakClip,.55f*volume);
+            }
+        }
+
+        public void Close()
+        {
+            if (openTarget <= 0f) return;
+            openTarget = 0f; opening = true;
+            if (creak != null && creakClip != null)
+            {
+                creak.pitch = .46f;
+                creak.PlayOneShot(creakClip,.45f*volume);
             }
         }
 
@@ -161,30 +198,26 @@ namespace Ermo
         public void Tick(float dt, FirstPersonWalker player)
         {
             closeness = player != null ? Closeness(player.View.transform.position) : 0f;
-            // No interaction prompt: the hatch yields on approach and the way
-            // down is simply jumping through the opening.
-            if (!opening && !IsOpen && closeness > .9f) Open();
             if (opening)
             {
-                openElapsed += dt;
-                float t = Mathf.Clamp01(openElapsed/OpenDuration);
-                openAmount = t*t*(3-2*t);
-                if (t >= 1f)
+                openAmount = Mathf.MoveTowards(openAmount,openTarget,dt/OpenDuration);
+                if (Mathf.Abs(openAmount-openTarget) <= .0001f)
                 {
-                    opening = false;
+                    openAmount = openTarget; opening = false;
                     if (creak != null && thudClip != null)
                     {
-                        creak.pitch = .52f;
+                        creak.pitch = openTarget > .5f ? .52f : .46f;
                         creak.PlayOneShot(thudClip,.35f*volume);
                     }
                 }
             }
 
-            float vibration = IsOpen || opening ? 0f : closeness;
+            float vibration = openAmount >= .999f || opening ? 0f : closeness;
             float shakeX = (Mathf.PerlinNoise(Time.time*5.1f,.37f)-.5f)*.42f*vibration;
             float shakeZ = (Mathf.PerlinNoise(1.73f,Time.time*4.3f)-.5f)*.26f*vibration;
             float shakeY = (Mathf.PerlinNoise(Time.time*6.7f,4.1f)-.5f)*.006f*vibration;
-            ApplyLidPose(LidOpenAngle*openAmount,shakeX,shakeZ);
+            float pose = openAmount*openAmount*(3-2*openAmount);
+            ApplyLidPose(LidOpenAngle*pose,shakeX,shakeZ);
             if (lid != null) lid.localPosition = lidBasePosition+Vector3.up*shakeY;
 
             if (water != null)
@@ -194,11 +227,12 @@ namespace Ermo
                     if (water.isPlaying) water.Pause();
                 }
                 else if (!water.isPlaying) water.Play();
-                float target = Mathf.Lerp(.14f,.62f,closeness)*volume;
-                if (Special) target = Mathf.Lerp(.18f,.85f,closeness)*volume;
-                if (IsOpen) target *= 1.25f;
+                float target = Special ? Mathf.Lerp(.18f,.85f,closeness)*volume
+                    : Mathf.Lerp(.05f,.30f,closeness)*volume;
+                if (IsOpen) target *= 1.2f;
                 water.volume = Mathf.MoveTowards(water.volume,target,dt*.9f);
-                water.pitch = Mathf.MoveTowards(water.pitch,IsOpen?.88f:.94f,dt*.2f);
+                float pitch = Special ? (IsOpen?.88f:.94f) : 1f;
+                water.pitch = Mathf.MoveTowards(water.pitch,pitch,dt*.2f);
             }
             if (music != null)
             {
@@ -210,14 +244,6 @@ namespace Ermo
                 float target = closeness*closeness*.62f*volume;
                 if (IsOpen) target *= 1.2f;
                 music.volume = Mathf.MoveTowards(music.volume,target,dt*.55f);
-            }
-            if (glow != null)
-            {
-                // Muffled blue light leaks through the closed gaps before the
-                // hatch opens; once open the shaft itself glows.
-                float target = openAmount*(Special ? 3.1f : 2.1f);
-                if (Special && !IsOpen) target += closeness*closeness*.55f;
-                glow.intensity = Mathf.MoveTowards(glow.intensity,target,dt*2.2f);
             }
         }
 

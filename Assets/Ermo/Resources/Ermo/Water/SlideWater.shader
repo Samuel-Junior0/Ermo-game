@@ -19,6 +19,8 @@ Shader "Ermo/Slide Water"
             TEXTURECUBE(_BalnearioReflection); SAMPLER(sampler_BalnearioReflection);
             float4 _BalnearioReflectionHDR;
             float _BalnearioReflectionReady;
+            // 1 = water runs down the flume; -1 = the special slide's wrong flow.
+            float _FlowDirection;
             struct V { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float3 world : TEXCOORD1; float3 normal : TEXCOORD2; float spill : TEXCOORD3; };
             V Vert(float4 p : POSITION, float2 uv : TEXCOORD0, float3 n : NORMAL, float4 color : COLOR)
             {
@@ -27,7 +29,8 @@ Shader "Ermo/Slide Water"
             }
             half4 Frag(V i) : SV_Target
             {
-                float2 flow = float2(i.uv.x*5,i.uv.y*1.8-_Time.y*5);
+                float flowDirection = _FlowDirection == 0 ? 1 : _FlowDirection;
+                float2 flow = float2(i.uv.x*5,i.uv.y*1.8-_Time.y*5*flowDirection);
                 float a = WaterNoise(flow*2.3), b = WaterNoise(flow*2.3+float2(.08,0)), c = WaterNoise(flow*2.3+float2(0,.08));
                 float3 baseNormal = normalize(i.normal);
                 float3 dx = ddx(i.world), dy = ddy(i.world);
