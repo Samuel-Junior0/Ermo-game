@@ -37,8 +37,14 @@ namespace Ermo
         [Min(60)] public float minimumLocationDistance = 150;
         [Range(0, 1)] public float locationChance = 1;
         [Range(0, 1)] public float houseChance = .8f;
-        [Range(0, 1)] public float waterTowerChance = .3f;
+        [Tooltip("Share of houses that receive a cistern. The cistern is the rural clue that can lead to the water phase.")]
+        [Range(0, 1)] public float waterTowerChance = .9f;
         [Range(0, 1)] public float turbineChance = .12f;
+        [Header("Cisterns — the passage only appears far from the spawn")]
+        [Tooltip("Cisterns closer than this (metres, from the world origin used by the spawn) keep ordinary water.")]
+        [Min(0)] public float specialCisternDistance = 260f;
+        [Tooltip("Share of eligible distant cisterns that open into the Balneário.")]
+        [Range(0, 1)] public float specialCisternChance = .2f;
         [Header("Camera")]
         public CyberShotProfile cameraProfile;
         [Tooltip("0 = native screen resolution; otherwise caps the internal height.")]

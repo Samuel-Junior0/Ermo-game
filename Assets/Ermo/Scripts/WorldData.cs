@@ -75,7 +75,7 @@ namespace Ermo
             {
                 string key = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(settings.seed))).Replace("-", "").ToLowerInvariant();
                 // New population layout: leave every original save untouched.
-                DirectoryPath = Path.Combine(rootDirectory ?? Application.persistentDataPath, "Ermo", "worlds", key, "layout-7-organic-sites");
+                DirectoryPath = Path.Combine(rootDirectory ?? Application.persistentDataPath, "Ermo", "worlds", key, "layout-8-cisterns");
             }
             try
             {
@@ -246,6 +246,36 @@ namespace Ermo
                         record.props.Add(new PropRecord { id = $"pole-{lane}-{i}", kind = PropKind.Pole, position = Point(px, pz) });
                 }
             return record;
+        }
+
+        // Cistern positions owned by every chunk overlapping the rectangle. The
+        // terrain uses them to open a real hole under the sunken reservoir; the
+        // same WorldLocations rules as Generate keep it aligned with the props.
+        private readonly Dictionary<Vector2Int, List<Vector3>> cisternCache = new Dictionary<Vector2Int, List<Vector3>>();
+        public void CisternsNear(Vector2 min, Vector2 max, List<Vector3> result)
+        {
+            float size = settings.chunkSize;
+            int x0 = Mathf.FloorToInt(min.x / size), x1 = Mathf.FloorToInt(max.x / size);
+            int z0 = Mathf.FloorToInt(min.y / size), z1 = Mathf.FloorToInt(max.y / size);
+            var record = new ChunkRecord();
+            for (int x = x0; x <= x1; x++)
+                for (int z = z0; z <= z1; z++)
+                {
+                    var cell = new Vector2Int(x, z);
+                    if (!cisternCache.TryGetValue(cell, out var found))
+                    {
+                        found = new List<Vector3>();
+                        record.x = x; record.z = z; record.props.Clear();
+                        locations.Populate(record);
+                        foreach (var prop in record.props)
+                            if (prop.kind == PropKind.WaterTower) found.Add(prop.position);
+                        if (cisternCache.Count > 512) cisternCache.Clear();
+                        cisternCache[cell] = found;
+                    }
+                    foreach (var position in found)
+                        if (position.x >= min.x && position.x <= max.x && position.z >= min.y && position.z <= max.y)
+                            result.Add(position);
+                }
         }
     }
 }

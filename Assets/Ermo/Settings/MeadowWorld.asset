@@ -48,8 +48,10 @@ MonoBehaviour:
   minimumLocationDistance: 150
   locationChance: 1
   houseChance: 0.8
-  waterTowerChance: 0.3
+  waterTowerChance: 0.9
   turbineChance: 0.12
+  specialCisternDistance: 260
+  specialCisternChance: 0.2
   cameraProfile: {fileID: 11400000, guid: be43001abcaa461092bb36a5c0e90012, type: 2}
   renderHeight: 480
   captureFourThree: 1

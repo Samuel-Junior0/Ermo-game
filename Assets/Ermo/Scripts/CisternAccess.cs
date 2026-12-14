@@ -16,16 +16,29 @@ namespace Ermo
         public bool IsOpening => opening;
         public Vector3 OpeningCenter { get; private set; }
         public Vector3 EntryPoint => OpeningCenter+Vector3.up*.18f;
-        public Vector3 DeepPoint => OpeningCenter+Vector3.down*13f;
+        // The pose moves the feet, but only the camera is seen: aim the eye just
+        // under the authored water surface so the scene cut happens in water.
+        public Vector3 DeepPoint
+        {
+            get
+            {
+                float eye = wet ? Mathf.Max(waterSurfaceY-.05f,waterBottomY+.05f) : OpeningCenter.y-1.2f;
+                return new Vector3(OpeningCenter.x,eye-1.65f,OpeningCenter.z);
+            }
+        }
+        public bool HasWater => wet;
+        public bool Special { get; private set; }
+        public float WaterSurfaceY => waterSurfaceY;
 
         private Transform lid;
         private Quaternion lidBaseRotation;
         private Vector3 lidBasePosition;
-        private GameObject portal;
-        private Material portalMaterial;
+        private bool wet;
+        private float waterSurfaceY, waterBottomY;
         private Light glow;
         private AudioSource water;
         private AudioSource creak;
+        private AudioSource music;
         private AudioClip creakClip, thudClip;
         private float openAmount, openElapsed;
         private bool opening;
@@ -36,29 +49,27 @@ namespace Ermo
 
         private void OnEnable() { if (Application.isPlaying && !Live.Contains(this)) Live.Add(this); }
         private void OnDisable() => Live.Remove(this);
-        private void OnDestroy()
-        {
-            if (portalMaterial == null) return;
-            if (Application.isPlaying) Destroy(portalMaterial); else DestroyImmediate(portalMaterial);
-        }
 
-        public void Bind(Transform lidTransform, GameObject portalSurface, Material depthMaterial,
-            Vector3 openingCenter, WorldSettings settings, Transform parent)
+        public void Bind(Transform lidTransform, Vector3 openingCenter, bool hasWater, float waterSurface,
+            float waterBottom, bool special, WorldSettings settings, Transform parent)
         {
             lid = lidTransform;
             lidBaseRotation = lid.localRotation;
             lidBasePosition = lid.localPosition;
-            portal = portalSurface;
-            portalMaterial = depthMaterial;
             OpeningCenter = openingCenter;
+            wet = hasWater;
+            Special = special;
+            waterSurfaceY = waterSurface;
+            waterBottomY = waterBottom;
             volume = settings != null ? settings.audioVolume : .7f;
-            if (portal != null) portal.SetActive(false);
 
             if (settings != null && settings.waterfallClip != null)
             {
                 var source = new GameObject("Water far below the hatch");
                 source.transform.SetParent(parent,false);
-                source.transform.position = openingCenter+Vector3.down*2.5f;
+                source.transform.position = wet
+                    ? new Vector3(openingCenter.x,waterSurfaceY,openingCenter.z)
+                    : openingCenter+Vector3.down*2.5f;
                 water = source.AddComponent<AudioSource>();
                 water.playOnAwake = false; water.loop = true; water.spatialBlend = 1;
                 water.rolloffMode = AudioRolloffMode.Logarithmic;
@@ -68,6 +79,30 @@ namespace Ermo
                 var filter = source.AddComponent<AudioLowPassFilter>();
                 filter.cutoffFrequency = 620f;
                 if (Application.isPlaying) water.Play();
+            }
+
+            if (special)
+            {
+                // The Balneário leaks through the closed hatch: heavily
+                // muffled, spatial, only audible in the last few metres.
+                var musicObject = new GameObject("Balneário beyond the hatch");
+                musicObject.transform.SetParent(parent,false);
+                musicObject.transform.position = openingCenter;
+                music = musicObject.AddComponent<AudioSource>();
+                music.playOnAwake = false; music.loop = true; music.spatialBlend = 1;
+                music.rolloffMode = AudioRolloffMode.Logarithmic;
+                music.minDistance = .8f; music.maxDistance = 17f;
+                music.dopplerLevel = 0;
+                music.clip = Resources.Load<AudioClip>("Ermo/Audio/balneario");
+                music.volume = 0;
+                var filter = musicObject.AddComponent<AudioLowPassFilter>();
+                filter.cutoffFrequency = 190f;
+                filter.lowpassResonanceQ = .7f;
+                if (Application.isPlaying && music.clip != null)
+                {
+                    music.time = music.clip.length*.37f;
+                    music.Play();
+                }
             }
 
             creak = gameObject.AddComponent<AudioSource>();
@@ -80,8 +115,9 @@ namespace Ermo
             lightObject.transform.SetParent(parent,false);
             lightObject.transform.position = openingCenter+Vector3.down*.25f;
             glow = lightObject.AddComponent<Light>();
-            glow.type = LightType.Point; glow.color = new Color(1f,.93f,.78f);
-            glow.range = 7f; glow.intensity = 0; glow.shadows = LightShadows.None;
+            glow.type = LightType.Point;
+            glow.color = special ? new Color(.34f,.78f,1f) : new Color(1f,.93f,.78f);
+            glow.range = special ? 9f : 7f; glow.intensity = 0; glow.shadows = LightShadows.None;
             glow.renderMode = LightRenderMode.ForcePixel;
 
             ApplyLidPose(0f, 0f, 0f);
@@ -113,6 +149,9 @@ namespace Ermo
         public void Tick(float dt, FirstPersonWalker player)
         {
             closeness = player != null ? Closeness(player.View.transform.position) : 0f;
+            // No interaction prompt: the hatch yields on approach and the way
+            // down is simply jumping through the opening.
+            if (!opening && !IsOpen && closeness > .9f) Open();
             if (opening)
             {
                 openElapsed += dt;
@@ -136,14 +175,6 @@ namespace Ermo
             ApplyLidPose(LidOpenAngle*openAmount,shakeX,shakeZ);
             if (lid != null) lid.localPosition = lidBasePosition+Vector3.up*shakeY;
 
-            // The closed lid and the portal share the same authored geometry;
-            // show the shaft only once the lid has visibly lifted away.
-            if (portal != null)
-            {
-                bool visible = openAmount > .12f;
-                if (portal.activeSelf != visible) portal.SetActive(visible);
-            }
-
             if (water != null)
             {
                 if (closeness <= .001f)
@@ -156,7 +187,25 @@ namespace Ermo
                 water.volume = Mathf.MoveTowards(water.volume,target,dt*.9f);
                 water.pitch = Mathf.MoveTowards(water.pitch,IsOpen?.88f:.94f,dt*.2f);
             }
-            if (glow != null) glow.intensity = Mathf.MoveTowards(glow.intensity,openAmount*2.1f,dt*2.2f);
+            if (music != null)
+            {
+                if (closeness <= .001f)
+                {
+                    if (music.isPlaying) music.Pause();
+                }
+                else if (!music.isPlaying) music.Play();
+                float target = closeness*closeness*.62f*volume;
+                if (IsOpen) target *= 1.2f;
+                music.volume = Mathf.MoveTowards(music.volume,target,dt*.55f);
+            }
+            if (glow != null)
+            {
+                // Muffled blue light leaks through the closed gaps before the
+                // hatch opens; once open the shaft itself glows.
+                float target = openAmount*(Special ? 3.1f : 2.1f);
+                if (Special && !IsOpen) target += closeness*closeness*.55f;
+                glow.intensity = Mathf.MoveTowards(glow.intensity,target,dt*2.2f);
+            }
         }
 
         private void ApplyLidPose(float angle, float shakeX, float shakeZ)
