@@ -114,6 +114,9 @@ namespace Ermo
                     slideOpenAt = slideVariant == 0 ? 1f : slideVariant == 1 ? .78f : .6f;
                 }
                 slideSpecial = IsSpecialSlide();
+                // The special passage is the low or medium concrete model;
+                // the tall open channel stays in ordinary slide sectors.
+                if (slideSpecial && slideVariant > 1) slideVariant = 0;
                 if (slideSpecial) slideOpenAt = 1f;
             }
             int desired = IsArrival ? 3 : random.Next(2,5);

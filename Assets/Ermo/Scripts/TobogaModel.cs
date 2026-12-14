@@ -3,34 +3,40 @@ using UnityEngine;
 
 namespace Ermo
 {
-    // Loads the three authored concrete tobogã variants. The flume centreline
-    // comes from the real mesh; the exit socket is snapped to the pool edge so
-    // only the tube tip crosses the waterline. Every support and the stairs
-    // stay on the deck side.
+    // Loads the three authored tobogãs from the reworked .blend exports. The
+    // concrete tube is the real mesh; the pool edge comes from the "borda"
+    // block and the ride line from a baked "ride_path" cloud of tiny
+    // tetrahedra. Only the tube tip crosses the waterline: the bordered face
+    // is snapped to the coping and the whole body stays on the deck.
     public static class TobogaModel
     {
         static readonly string[] ResourcePaths =
         {
-            "Ermo/Toboga/Toboga_Alta",
-            "Ermo/Toboga/Toboga_Curvada",
-            "Ermo/Toboga/Toboga_Aberta"
+            "Ermo/Toboga/toboga_baixo",
+            "Ermo/Toboga/toboga_medio",
+            "Ermo/Toboga/toboga_alto"
         };
         sealed class Model
         {
             public GameObject prefab;
             public List<Vector3> centres;
-            public Bounds body;
-            public Vector3 edge, inward;
+            // Deck-side body samples, already projected to the plan and
+            // deduplicated on a coarse grid; used only for edge scoring.
+            public List<Vector2> footprint;
+            public Vector3 face, inward;
+            public float topStep;
             public bool valid;
         }
         static readonly Model[] models = new Model[3];
         static readonly bool[] tried = new bool[3];
+        const float FootprintGrid = .35f;
 
         public static bool Build(Transform sectorRoot,BalnearioLayout layout,BalnearioLayout.Pool runout,
-            int variant,Material shell,Material metal,out GameObject model,out List<Vector3> path,
-            out Vector3 start,out Vector3 exit)
+            int variant,out GameObject model,out List<Vector3> path,out Vector3 start,out Vector3 exit,
+            out Vector3 approach,out float approachYaw,out int edgeIndex)
         {
-            model = null; path = null; start = exit = Vector3.zero;
+            model = null; path = null; start = exit = approach = Vector3.zero;
+            approachYaw = 0f; edgeIndex = -1;
             var data = Load(variant);
             if (data == null || !data.valid || data.prefab == null) return false;
             var instance = Object.Instantiate(data.prefab,sectorRoot,false);
@@ -38,14 +44,8 @@ namespace Ermo
             instance.transform.localPosition = Vector3.zero;
             instance.transform.localRotation = Quaternion.identity;
             instance.transform.localScale = Vector3.one;
-            var filter = FindSlider(instance);
-            if (filter == null || filter.sharedMesh == null || !filter.sharedMesh.isReadable)
-            {
-                Object.Destroy(instance);
-                return false;
-            }
 
-            if (!ChooseEdge(layout,runout,data,out Vector3 edgePoint,out Vector2 inward))
+            if (!ChooseEdge(layout,runout,data,out Vector3 edgePoint,out Vector2 inward,out edgeIndex))
             {
                 // Last resort: the pool edge opposite the ladder, never the
                 // middle of the water.
@@ -53,29 +53,37 @@ namespace Ermo
                 Vector2 edge = runout.outline[index];
                 edgePoint = new Vector3(edge.x,0f,edge.y);
                 inward = -BalnearioLayout.OutwardNormal(runout,index).normalized;
+                edgeIndex = index;
             }
             Vector3 localInward = data.inward; localInward.y = 0f;
             Vector3 worldInward = new Vector3(inward.x,0f,inward.y);
             float yaw = localInward.sqrMagnitude > .001f && worldInward.sqrMagnitude > .001f
                 ? Vector3.SignedAngle(localInward.normalized,worldInward.normalized,Vector3.up) : 0f;
             Quaternion rotation = Quaternion.Euler(0,yaw,0);
-            Vector3 edgePlan = new Vector3(data.edge.x,0f,data.edge.z);
-            Vector3 position = new Vector3(edgePoint.x,BalnearioLayout.LowerDeck,edgePoint.y)
-                -rotation*edgePlan;
+            Vector3 facePlan = new Vector3(data.face.x,0f,data.face.z);
+            Vector3 position = new Vector3(edgePoint.x,BalnearioLayout.LowerDeck,edgePoint.y)-rotation*facePlan;
             position.y = BalnearioLayout.LowerDeck;
             instance.transform.localPosition = position;
             instance.transform.localRotation = rotation;
             instance.transform.localScale = Vector3.one;
 
             var trs = Matrix4x4.TRS(position,rotation,Vector3.one);
-            path = new List<Vector3>(data.centres.Count*4);
+            path = new List<Vector3>(data.centres.Count);
             for (int i = 0; i < data.centres.Count; i++)
                 path.Add(trs.MultiplyPoint3x4(data.centres[i]));
-            path = Resample(path,4);
             start = path[0];
             exit = path[path.Count-1];
 
-            Prepare(instance,filter,shell,metal);
+            // Standing spot at the top of the model's own stairs, a little
+            // behind the tube mouth and facing the descent.
+            Vector3 flow = path[1]-path[0]; flow.y = 0f;
+            if (flow.sqrMagnitude < .0001f) flow = Vector3.forward;
+            flow.Normalize();
+            approach = path[0]-flow*1.6f;
+            approach.y = BalnearioLayout.LowerDeck+data.topStep+.06f;
+            approachYaw = Mathf.Atan2(flow.x,flow.z)*Mathf.Rad2Deg;
+
+            Prepare(instance,FindSlider(instance));
             model = instance;
             return true;
         }
@@ -91,108 +99,157 @@ namespace Ermo
             if (model.prefab == null) return model;
             var template = Object.Instantiate(model.prefab);
             template.name = "Toboga template";
-            var filter = FindSlider(template);
-            if (filter == null || filter.sharedMesh == null || !filter.sharedMesh.isReadable)
+            template.SetActive(false);
+            try
+            {
+                var filters = template.GetComponentsInChildren<MeshFilter>(true);
+                MeshFilter tube = null; int most = 0;
+                foreach (var filter in filters)
+                {
+                    if (filter.sharedMesh == null || filter.sharedMesh.vertexCount <= most) continue;
+                    tube = filter; most = filter.sharedMesh.vertexCount;
+                }
+                var pathFilter = FindFilter(template,"ride_path");
+                var bordaFilter = FindFilter(template,"borda");
+                if (tube == null || pathFilter == null || bordaFilter == null ||
+                    pathFilter.sharedMesh == null || !pathFilter.sharedMesh.isReadable ||
+                    bordaFilter.sharedMesh == null || !bordaFilter.sharedMesh.isReadable) return model;
+
+                model.centres = ExtractPath(pathFilter.sharedMesh,
+                    template.transform.worldToLocalMatrix*pathFilter.transform.localToWorldMatrix);
+                if (model.centres == null || model.centres.Count < 4) { model.centres = null; return model; }
+
+                Matrix4x4 bordaToRoot = template.transform.worldToLocalMatrix*bordaFilter.transform.localToWorldMatrix;
+                Vector3[] borda = bordaFilter.sharedMesh.vertices;
+                bool first = true; Bounds bounds = new Bounds();
+                for (int i = 0; i < borda.Length; i++)
+                {
+                    Vector3 p = bordaToRoot.MultiplyPoint3x4(borda[i]);
+                    if (first) { bounds = new Bounds(p,Vector3.zero); first = false; }
+                    else bounds.Encapsulate(p);
+                }
+                Vector3 centre = bounds.center;
+                Vector3 tip = model.centres[model.centres.Count-1];
+                Vector3 inward = new Vector3(tip.x-centre.x,0f,tip.z-centre.z);
+                if (inward.sqrMagnitude < .0001f) { model.centres = null; return model; }
+                inward.Normalize();
+                // The water-facing face is the borda's extreme plane toward
+                // the tube tip.
+                float half = 0f;
+                for (int i = 0; i < borda.Length; i++)
+                {
+                    Vector3 p = bordaToRoot.MultiplyPoint3x4(borda[i]);
+                    half = Mathf.Max(half,Vector3.Dot(p-centre,inward));
+                }
+                model.inward = inward;
+                model.face = centre+inward*half;
+                model.footprint = Footprint(filters,tube,pathFilter,bordaFilter,centre,inward,half);
+                foreach (var filter in filters)
+                {
+                    string name = filter.gameObject.name;
+                    if (!name.StartsWith("Escadas") && !name.Contains("degraus")) continue;
+                    Matrix4x4 toRoot = template.transform.worldToLocalMatrix*filter.transform.localToWorldMatrix;
+                    if (filter.sharedMesh == null) continue;
+                    foreach (Vector3 p in filter.sharedMesh.vertices)
+                        model.topStep = Mathf.Max(model.topStep,toRoot.MultiplyPoint3x4(p).y);
+                }
+                model.valid = model.footprint.Count > 0 && model.topStep > 1f;
+            }
+            finally
             {
                 Object.Destroy(template);
-                return model;
             }
-            Matrix4x4 toRoot = template.transform.worldToLocalMatrix*filter.transform.localToWorldMatrix;
-            model.centres = ExtractCentreline(filter.sharedMesh,toRoot);
-            model.body = ModelBounds(template);
-            var exit = FindTransform(template,"Exit_Socket");
-            if (model.centres != null && model.centres.Count >= 2)
-            {
-                // Use the real tube tangent for the passage direction; the
-                // socket marker is only the edge position (FBX axis-safe).
-                model.inward = (model.centres[model.centres.Count-1]-
-                    model.centres[model.centres.Count-2]).normalized;
-                model.edge = exit != null
-                    ? template.transform.InverseTransformPoint(exit.position)
-                    : model.centres[model.centres.Count-1]-model.inward*.30f;
-            }
-            else if (exit != null)
-            {
-                model.edge = template.transform.InverseTransformPoint(exit.position);
-                model.inward = template.transform.InverseTransformDirection(exit.forward);
-            }
-            Object.Destroy(template);
-            model.valid = model.centres != null && model.centres.Count >= 4 &&
-                model.inward.sqrMagnitude > .001f;
             return model;
         }
 
-        // The body must sit on the deck; only the tube tip may cross the pool
-        // edge. Candidate edges are scored by how much clear deck they leave.
-        static bool ChooseEdge(BalnearioLayout layout,BalnearioLayout.Pool pool,Model data,
-            out Vector3 point,out Vector2 inward)
+        // Only body samples on the deck side of the borda face are relevant:
+        // supports and the tube tip may legitimately overhang the water.
+        static List<Vector2> Footprint(MeshFilter[] filters,MeshFilter tube,MeshFilter pathFilter,
+            MeshFilter bordaFilter,Vector3 centre,Vector3 inward,float half)
         {
-            point = Vector3.zero; inward = Vector2.zero;
-            if (pool == null || pool.outline.Count < 8) return false;
-            float best = float.MinValue; Vector3 bestPoint = Vector3.zero; Vector2 bestInward = Vector2.zero;
-            Vector3 localInward = data.inward; localInward.y = 0f;
-            for (int i = 0; i < pool.outline.Count; i += 2)
+            var cells = new Dictionary<Vector2Int,Vector3>();
+            var counts = new Dictionary<Vector2Int,int>();
+            var root = tube.transform.root;
+            foreach (var filter in filters)
             {
-                Vector2 edge = pool.outline[i];
+                if (filter == tube || filter == pathFilter || filter == bordaFilter) continue;
+                if (filter.sharedMesh == null) continue;
+                Matrix4x4 toRoot = root.worldToLocalMatrix*filter.transform.localToWorldMatrix;
+                foreach (Vector3 p in filter.sharedMesh.vertices)
+                {
+                    Vector3 local = toRoot.MultiplyPoint3x4(p);
+                    if (Vector3.Dot(local-centre,inward) > half-.02f) continue;
+                    var key = new Vector2Int(Mathf.RoundToInt(local.x/FootprintGrid),
+                        Mathf.RoundToInt(local.z/FootprintGrid));
+                    if (!cells.TryGetValue(key,out Vector3 sum)) { sum = Vector3.zero; counts.Add(key,0); }
+                    cells[key] = sum+new Vector3(local.x,0f,local.z);
+                    counts[key] = counts[key]+1;
+                }
+            }
+            var points = new List<Vector2>(cells.Count);
+            foreach (var pair in cells)
+            {
+                Vector3 sum = pair.Value;
+                points.Add(new Vector2(sum.x/counts[pair.Key],sum.z/counts[pair.Key]));
+            }
+            return points;
+        }
+
+        // Choose the coping face that leaves the body on clear deck, away
+        // from the pool ladder, with the tip in deep water.
+        static bool ChooseEdge(BalnearioLayout layout,BalnearioLayout.Pool pool,Model data,
+            out Vector3 point,out Vector2 inward,out int edgeIndex)
+        {
+            point = Vector3.zero; inward = Vector2.zero; edgeIndex = -1;
+            if (pool == null || pool.outline.Count < 8 || data.footprint.Count == 0) return false;
+            Vector2 local = new Vector2(data.inward.x,data.inward.z).normalized;
+            if (local.sqrMagnitude < .5f) return false;
+            int count = pool.outline.Count;
+            Vector2 ladder = BalnearioLayout.EdgeMidpoint(pool,pool.exitEdge);
+            float best = float.MinValue;
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 edge = BalnearioLayout.EdgeMidpoint(pool,i);
                 Vector2 direction = -BalnearioLayout.OutwardNormal(pool,i).normalized;
                 if (direction.sqrMagnitude < .5f) continue;
-                float yaw = localInward.sqrMagnitude > .001f
-                    ? Vector3.SignedAngle(localInward.normalized,new Vector3(direction.x,0f,direction.y),Vector3.up) : 0f;
+                float yaw = Vector3.SignedAngle(new Vector3(local.x,0f,local.y),
+                    new Vector3(direction.x,0f,direction.y),Vector3.up);
                 Quaternion rotation = Quaternion.Euler(0,yaw,0);
-                Vector3 root = new Vector3(edge.x,BalnearioLayout.LowerDeck,edge.y)
-                    -rotation*new Vector3(data.edge.x,0f,data.edge.z);
-                bool blocked = false;
-                float clearance = float.MaxValue;
-                for (int corner = 0; corner < 8; corner++)
+                Vector3 root = new Vector3(edge.x,0f,edge.y)-rotation*new Vector3(data.face.x,0f,data.face.z);
+                Vector3 tip = data.centres[data.centres.Count-1];
+                Vector3 tipWorld = root+rotation*new Vector3(tip.x,0f,tip.z);
+                Vector2 tipPlan = new Vector2(tipWorld.x,tipWorld.z);
+                if (!pool.Contains(tipPlan) || pool.OnShallowShelf(tipPlan)) continue;
+                if (pool.EdgeDistance(tipPlan) < .25f) continue;
+
+                float margin = float.MaxValue, overflow = 0f, ladderGap = float.MaxValue;
+                int blocked = 0;
+                foreach (Vector2 p in data.footprint)
                 {
-                    Vector3 local = new Vector3(
-                        (corner & 1) == 0 ? data.body.min.x : data.body.max.x,
-                        (corner & 2) == 0 ? data.body.min.y : data.body.max.y,
-                        (corner & 4) == 0 ? data.body.min.z : data.body.max.z);
-                    Vector3 world = root+rotation*local;
+                    Vector3 world = root+rotation*new Vector3(p.x,0f,p.y);
                     Vector2 plan = new Vector2(world.x,world.z);
-                    float edgeDistance = pool.EdgeDistance(plan);
-                    clearance = Mathf.Min(clearance,edgeDistance);
-                    // Allow the designed 0.30 m tube tip over the coping only.
-                    if (pool.Contains(plan) && edgeDistance > .55f) blocked = true;
-                    if (layout.InCirculation(plan,.45f)) blocked = true;
+                    float clearance = Mathf.Min(78f-Mathf.Abs(plan.x),78f-Mathf.Abs(plan.y));
+                    margin = Mathf.Min(margin,clearance);
+                    if (clearance < 0f) overflow -= clearance;
+                    ladderGap = Mathf.Min(ladderGap,Vector2.Distance(plan,ladder));
+                    if (pool.Contains(plan)) blocked++;
                     foreach (var other in layout.pools)
                     {
                         if (other == pool) continue;
-                        if (other.Contains(plan) || other.EdgeDistance(plan) < .9f) blocked = true;
+                        if (other.Contains(plan) || other.EdgeDistance(plan) < .9f) { blocked++; break; }
                     }
-                    foreach (Vector2 kiosk in layout.kiosks)
-                        if (Vector2.Distance(plan,kiosk) < 1.8f) blocked = true;
                 }
-                if (blocked) continue;
-                // Keep the deck clear near the pool's own exit ladder.
-                if (Mathf.Abs(i-pool.exitEdge) < 6) clearance -= 8f;
-                if (clearance > best) { best = clearance; bestPoint = new Vector3(edge.x,0f,edge.y); bestInward = direction; }
+                if (margin == float.MaxValue) continue;
+                // Never park the body over the pool's own exit ladder.
+                if (ladderGap < 2.5f) continue;
+                Vector2 a = pool.outline[(i+count-1)%count], b = pool.outline[i], c = pool.outline[(i+1)%count];
+                float straight = Vector2.Dot((b-a).normalized,(c-b).normalized);
+                float score = margin+Mathf.Min(ladderGap,14f)*1.5f+straight*2f-
+                    overflow*1.5f-blocked*60f-(1f-straight)*20f;
+                if (score <= best) continue;
+                best = score; point = new Vector3(edge.x,0f,edge.y); inward = direction; edgeIndex = i;
             }
-            if (best == float.MinValue) return false;
-            point = bestPoint; inward = bestInward;
-            return true;
-        }
-
-        static Bounds ModelBounds(GameObject root)
-        {
-            bool first = true; Bounds bounds = new Bounds();
-            foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
-            {
-                if (renderer is ParticleSystemRenderer) continue;
-                var rb = renderer.bounds;
-                for (int i = 0; i < 8; i++)
-                {
-                    Vector3 corner = new Vector3(
-                        (i & 1) == 0 ? rb.min.x : rb.max.x,
-                        (i & 2) == 0 ? rb.min.y : rb.max.y,
-                        (i & 4) == 0 ? rb.min.z : rb.max.z);
-                    Vector3 local = root.transform.InverseTransformPoint(corner);
-                    if (first) { bounds = new Bounds(local,Vector3.zero); first = false; }
-                    else bounds.Encapsulate(local);
-                }
-            }
-            return bounds;
+            return edgeIndex >= 0;
         }
 
         static Transform FindTransform(GameObject root,string name)
@@ -200,6 +257,12 @@ namespace Ermo
             foreach (var child in root.GetComponentsInChildren<Transform>(true))
                 if (child.name == name) return child;
             return null;
+        }
+
+        static MeshFilter FindFilter(GameObject root,string name)
+        {
+            var transform = FindTransform(root,name);
+            return transform != null ? transform.GetComponent<MeshFilter>() : null;
         }
 
         static MeshFilter FindSlider(GameObject root)
@@ -214,144 +277,112 @@ namespace Ermo
             return best;
         }
 
-        static void Prepare(GameObject root,MeshFilter slider,Material shell,Material metal)
+        static void Prepare(GameObject root,MeshFilter tube)
         {
             foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
             {
-                filter.gameObject.SetActive(true);
-                bool isSlider = filter == slider;
+                string name = filter.gameObject.name;
+                if (name == "ride_path")
+                {
+                    // Destroy is deferred to the end of the frame, so switch
+                    // the renderer off first; batching runs before that.
+                    var marker = filter.GetComponent<MeshRenderer>();
+                    if (marker != null) marker.enabled = false;
+                    Object.Destroy(filter.gameObject);
+                    continue;
+                }
                 var renderer = filter.GetComponent<MeshRenderer>();
-                if (renderer != null && isSlider) renderer.sharedMaterial = shell;
-                if (isSlider) continue;
+                if (name == "borda")
+                {
+                    // Keep the imported marker out of the batching pass; it is
+                    // only an alignment guide.
+                    if (renderer != null) renderer.enabled = false;
+                    continue;
+                }
+                if (filter == tube)
+                {
+                    // The rider follows the scripted centreline; the tube
+                    // itself must not block the character.
+                    if (renderer != null) renderer.enabled = true;
+                    continue;
+                }
                 if (filter.sharedMesh == null || filter.GetComponent<Collider>() != null) continue;
                 var collider = filter.gameObject.AddComponent<MeshCollider>();
                 collider.sharedMesh = filter.sharedMesh;
             }
         }
 
-        static List<Vector3> ExtractCentreline(Mesh mesh,Matrix4x4 toRoot)
+        // Each baked point is a disconnected tetrahedron. Recover one centre
+        // per component and walk from the highest (entry) to the tip.
+        static List<Vector3> ExtractPath(Mesh mesh,Matrix4x4 toRoot)
         {
-            Vector3[] source = mesh.vertices;
-            var canonical = new int[source.Length];
-            var positions = new List<Vector3>();
-            var lookup = new Dictionary<Vector3Int,int>();
-            for (int i = 0; i < source.Length; i++)
+            Vector3[] vertices = mesh.vertices;
+            int[] triangles = mesh.triangles;
+            var parent = new int[vertices.Length];
+            for (int i = 0; i < parent.Length; i++) parent[i] = i;
+            for (int i = 0; i+2 < triangles.Length; i += 3)
             {
-                Vector3 p = toRoot.MultiplyPoint3x4(source[i]);
-                var key = new Vector3Int(Mathf.RoundToInt(p.x*1000f),Mathf.RoundToInt(p.y*1000f),Mathf.RoundToInt(p.z*1000f));
-                if (!lookup.TryGetValue(key,out int index))
+                Union(parent,triangles[i],triangles[i+1]);
+                Union(parent,triangles[i+1],triangles[i+2]);
+                Union(parent,triangles[i+2],triangles[i]);
+            }
+            var sums = new Dictionary<int,Vector3>();
+            var counts = new Dictionary<int,int>();
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                int root = Find(parent,i);
+                if (!sums.TryGetValue(root,out Vector3 sum)) { sum = Vector3.zero; counts.Add(root,0); }
+                sums[root] = sum+toRoot.MultiplyPoint3x4(vertices[i]);
+                counts[root] = counts[root]+1;
+            }
+            var centres = new List<Vector3>(sums.Count);
+            foreach (var pair in sums)
+                centres.Add(pair.Value/counts[pair.Key]);
+            return OrderPath(centres);
+        }
+
+        static int Find(int[] parent,int index)
+        {
+            while (parent[index] != index)
+            {
+                parent[index] = parent[parent[index]];
+                index = parent[index];
+            }
+            return index;
+        }
+
+        static void Union(int[] parent,int a,int b)
+        {
+            a = Find(parent,a); b = Find(parent,b);
+            if (a != b) parent[a] = b;
+        }
+
+        // The tube is a single chain, so greedy nearest-neighbour from the
+        // highest point reconstructs the authored order without the old
+        // ring-walk limit.
+        static List<Vector3> OrderPath(List<Vector3> points)
+        {
+            int count = points.Count;
+            var used = new bool[count];
+            var order = new List<Vector3>(count);
+            int current = 0;
+            for (int i = 1; i < count; i++)
+                if (points[i].y > points[current].y) current = i;
+            used[current] = true; order.Add(points[current]);
+            for (int step = 1; step < count; step++)
+            {
+                int next = -1; float nearest = float.MaxValue;
+                for (int i = 0; i < count; i++)
                 {
-                    index = positions.Count; positions.Add(p); lookup.Add(key,index);
+                    if (used[i]) continue;
+                    float distance = (points[i]-points[current]).sqrMagnitude;
+                    if (distance >= nearest) continue;
+                    nearest = distance; next = i;
                 }
-                canonical[i] = index;
+                if (next < 0) break;
+                used[next] = true; order.Add(points[next]); current = next;
             }
-
-            var edgeCount = new Dictionary<long,int>();
-            var adjacency = new List<int>[positions.Count];
-            for (int i = 0; i < adjacency.Length; i++) adjacency[i] = new List<int>();
-            int[] tris = mesh.triangles;
-            for (int i = 0; i+2 < tris.Length; i += 3)
-            {
-                AddEdge(canonical[tris[i]],canonical[tris[i+1]],edgeCount,adjacency);
-                AddEdge(canonical[tris[i+1]],canonical[tris[i+2]],edgeCount,adjacency);
-                AddEdge(canonical[tris[i+2]],canonical[tris[i]],edgeCount,adjacency);
-            }
-
-            var boundary = new HashSet<int>();
-            foreach (var pair in edgeCount)
-                if (pair.Value == 1)
-                {
-                    boundary.Add((int)(pair.Key>>32));
-                    boundary.Add((int)(pair.Key&0xffffffff));
-                }
-            if (boundary.Count == 0) return null;
-            var loops = BoundaryLoops(boundary,edgeCount);
-            if (loops.Count == 0) return null;
-            List<int> top = loops[0]; float topY = float.MinValue;
-            foreach (var loop in loops)
-            {
-                float y = 0f;
-                foreach (int v in loop) y += positions[v].y;
-                y /= loop.Count;
-                if (y > topY) { topY = y; top = loop; }
-            }
-
-            var centres = new List<Vector3>();
-            var ring = new HashSet<int>(top);
-            var previous = new HashSet<int>();
-            for (int guard = 0; guard < 128 && ring.Count > 0; guard++)
-            {
-                Vector3 centre = Vector3.zero;
-                foreach (int v in ring) centre += positions[v];
-                centres.Add(centre/ring.Count);
-                var next = new HashSet<int>();
-                foreach (int v in ring)
-                foreach (int w in adjacency[v])
-                    if (!ring.Contains(w) && !previous.Contains(w)) next.Add(w);
-                previous = ring; ring = next;
-            }
-            return centres.Count >= 4 ? centres : null;
-        }
-
-        static List<List<int>> BoundaryLoops(HashSet<int> boundary,Dictionary<long,int> edgeCount)
-        {
-            var loops = new List<List<int>>();
-            var seen = new HashSet<int>();
-            var adjacency = new Dictionary<int,List<int>>();
-            foreach (var pair in edgeCount)
-            {
-                if (pair.Value != 1) continue;
-                int a = (int)(pair.Key>>32), b = (int)(pair.Key&0xffffffff);
-                if (!adjacency.TryGetValue(a,out var la)) { la = new List<int>(); adjacency.Add(a,la); }
-                if (!adjacency.TryGetValue(b,out var lb)) { lb = new List<int>(); adjacency.Add(b,lb); }
-                la.Add(b); lb.Add(a);
-            }
-            foreach (int start in boundary)
-            {
-                if (!seen.Add(start)) continue;
-                var loop = new List<int>();
-                var stack = new Stack<int>(); stack.Push(start);
-                while (stack.Count > 0)
-                {
-                    int v = stack.Pop(); loop.Add(v);
-                    if (!adjacency.TryGetValue(v,out var links)) continue;
-                    foreach (int w in links)
-                        if (seen.Add(w)) stack.Push(w);
-                }
-                if (loop.Count >= 8) loops.Add(loop);
-            }
-            return loops;
-        }
-
-        static void AddEdge(int a,int b,Dictionary<long,int> count,List<int>[] adjacency)
-        {
-            if (a == b) return;
-            int lo = Mathf.Min(a,b), hi = Mathf.Max(a,b);
-            long key = ((long)lo<<32)|(uint)hi;
-            if (!count.TryGetValue(key,out int n)) count.Add(key,1); else count[key] = n+1;
-            if (!adjacency[lo].Contains(hi)) adjacency[lo].Add(hi);
-            if (!adjacency[hi].Contains(lo)) adjacency[hi].Add(lo);
-        }
-
-        static List<Vector3> Resample(List<Vector3> points,int perSegment)
-        {
-            if (points.Count < 2) return points;
-            var result = new List<Vector3>((points.Count-1)*perSegment+1);
-            for (int i = 0; i < points.Count-1; i++)
-            {
-                Vector3 a = points[Mathf.Max(0,i-1)], b = points[i];
-                Vector3 c = points[i+1], d = points[Mathf.Min(points.Count-1,i+2)];
-                for (int s = 0; s < perSegment; s++)
-                    result.Add(CatmullRom(a,b,c,d,s/(float)perSegment));
-            }
-            result.Add(points[points.Count-1]);
-            return result;
-        }
-
-        static Vector3 CatmullRom(Vector3 a,Vector3 b,Vector3 c,Vector3 d,float t)
-        {
-            float t2 = t*t, t3 = t2*t;
-            return .5f*((2f*b)+(-a+c)*t+(2f*a-5f*b+4f*c-d)*t2+(-a+3f*b-3f*c+d)*t3);
+            return order;
         }
     }
 }

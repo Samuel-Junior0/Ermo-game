@@ -158,6 +158,9 @@ namespace Ermo
             else if (!sector.ready) { Complete(sector); if (building == sector) building = null; }
         }
         public bool HasSector(Vector2Int coordinate) => sectors.TryGetValue(coordinate,out var sector) && sector.ready;
+        public Transform GetSectorRoot(Vector2Int coordinate) =>
+            sectors.TryGetValue(coordinate,out var sector) ? sector.root.transform : null;
+        public bool Visible => visible;
         public void SetVisible(bool value) { visible = value; environment.SetActive(value); }
         public bool IsWater(Vector3 worldFeet)
         {

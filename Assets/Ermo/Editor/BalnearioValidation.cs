@@ -223,8 +223,11 @@ namespace Ermo.Editor
                     world.TickStreaming();
                     Capture(world,new Vector3(0,1.1f,0),new Vector3(36,3,-30),"Logs/ErmoBalnearioArrival.png");
                     Capture(world,new Vector3(-85,90,-85),new Vector3(5,0,5),"Logs/ErmoBalnearioOverview.png");
-                    Vector3 tower = new Vector3(world.Layout.tower.x,10.5f,world.Layout.tower.y);
-                    Capture(world,tower+new Vector3(24,14,18),tower+new Vector3(6,5,1),"Logs/ErmoBalnearioStairs.png");
+                    Transform arrivalRoot = world.GetSectorRoot(Vector2Int.zero);
+                    var stairs = arrivalRoot != null ? arrivalRoot.GetComponent<WaterSlideRide>() : null;
+                    if (stairs == null) stairs = rides[0];
+                    Vector3 launch = world.transform.InverseTransformPoint(stairs.Launch);
+                    Capture(world,launch+new Vector3(18,10,16),launch+new Vector3(-2,1.5f,2),"Logs/ErmoBalnearioStairs.png");
                     var shotLadders = world.GetComponentsInChildren<PoolLadderAccess>();
                     if (shotLadders.Length > 0)
                     {

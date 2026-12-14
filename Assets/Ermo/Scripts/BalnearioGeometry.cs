@@ -753,9 +753,20 @@ namespace Ermo
                 var renderer = filter.GetComponent<MeshRenderer>();
                 if (renderer == null || filter.sharedMesh == null || !renderer.enabled) continue;
                 var target = IsShadowless(filter.transform) ? shadowlessBatches : batches;
-                Material mat = renderer.sharedMaterial;
-                if (!target.TryGetValue(mat,out var list)) { list = new List<CombineInstance>(); target.Add(mat,list); }
-                list.Add(new CombineInstance { mesh = filter.sharedMesh, transform = root.worldToLocalMatrix*filter.transform.localToWorldMatrix });
+                var mesh = filter.sharedMesh;
+                var materials = renderer.sharedMaterials;
+                int submeshes = Mathf.Max(1,mesh.subMeshCount);
+                for (int submesh = 0; submesh < submeshes; submesh++)
+                {
+                    Material mat = submesh < materials.Length ? materials[submesh] : renderer.sharedMaterial;
+                    if (mat == null) continue;
+                    if (!target.TryGetValue(mat,out var list)) { list = new List<CombineInstance>(); target.Add(mat,list); }
+                    list.Add(new CombineInstance
+                    {
+                        mesh = mesh, subMeshIndex = submesh,
+                        transform = root.worldToLocalMatrix*filter.transform.localToWorldMatrix
+                    });
+                }
                 renderer.enabled = false;
             }
             foreach (var pair in batches)

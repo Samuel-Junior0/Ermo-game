@@ -18,7 +18,11 @@ namespace Ermo
         private const string Shopping = ShoppingWorld.ScenePath;
         private const string Prologo = PrologoBootstrap.ScenePath;
         private const string CisternCode = "cisterna";
-        private static readonly Key[] CisternLetterKeys = { Key.C, Key.I, Key.S, Key.T, Key.E, Key.R, Key.N, Key.A };
+        private const string TobogaCode = "toboga";
+        // Only letters used by the typed shortcuts reach the buffer, so plain
+        // WASD movement cannot fill it with unrelated characters.
+        private static readonly Key[] CodeLetterKeys =
+            { Key.A, Key.B, Key.C, Key.E, Key.G, Key.I, Key.N, Key.O, Key.R, Key.S, Key.T };
         private static bool pendingBalnearioEntry;
         private FirstPersonWalker walker;
         private string typed = "";
@@ -31,7 +35,7 @@ namespace Ermo
             if (walker == null || walker.MenuOpen || walker.InputLocked ||
                 PhaseTransition.Busy || Keyboard.current == null) return;
             var keyboard = Keyboard.current;
-            TickCisternCode(keyboard);
+            TickTypedCodes(keyboard);
             if (Pressed(keyboard.digit1Key, keyboard.numpad1Key)) Load(Sitios);
             else if (Pressed(keyboard.digit2Key, keyboard.numpad2Key)) EnterBalneario();
             else if (Pressed(keyboard.digit3Key, keyboard.numpad3Key)) Load(Atacarejo);
@@ -41,24 +45,22 @@ namespace Ermo
             else if (Pressed(keyboard.digit7Key, keyboard.numpad7Key)) Load(Prologo);
         }
 
-        // Typing "cisterna" (only those letters matter, so WASD never interferes
-        // beyond its own A/S presses) teleports the player to the nearest
-        // authored cistern, loading that chunk's data when necessary.
-        private void TickCisternCode(Keyboard keyboard)
+        // Typing "cisterna" teleports the player to the nearest authored
+        // cistern; "toboga" reaches the special tobogã. Only those letters
+        // matter, so WASD never interferes beyond its own A/S presses.
+        private void TickTypedCodes(Keyboard keyboard)
         {
             if (walker.TraversalActive || walker.WakingUp) { typed = ""; return; }
-            for (int i = 0; i < CisternLetterKeys.Length; i++)
+            for (int i = 0; i < CodeLetterKeys.Length; i++)
             {
-                var key = CisternLetterKeys[i];
+                var key = CodeLetterKeys[i];
                 if (!keyboard[key].wasPressedThisFrame) continue;
                 if (Time.unscaledTime - typedAt > 3f) typed = "";
                 typedAt = Time.unscaledTime;
                 typed += (char)('a' + ((int)key - (int)Key.A));
                 if (typed.Length > 24) typed = typed.Substring(typed.Length - 24);
-                if (!typed.EndsWith(CisternCode)) continue;
-                typed = "";
-                TeleportToCistern();
-                return;
+                if (typed.EndsWith(CisternCode)) { typed = ""; TeleportToCistern(); return; }
+                if (typed.EndsWith(TobogaCode)) { typed = ""; TeleportToToboga(); return; }
             }
         }
 
@@ -140,6 +142,41 @@ namespace Ermo
             bool special = WorldGeometry.IsSpecialCistern(best.id,best.position,world.Settings);
             float distance = Vector2.Distance(new Vector2(from.x,from.z),new Vector2(best.position.x,best.position.z));
             Debug.Log($"Atalho 'cisterna': {distance:0} m até {best.id} ({(special ? "especial" : "normal")}).");
+        }
+
+        // Finds the closest generated sector whose tobogã is the special one,
+        // builds it, and stands the player at the top of its stairs.
+        private void TeleportToToboga()
+        {
+            var world = WaterWorld.Instance;
+            if (world == null || !world.Visible)
+            {
+                Debug.LogWarning("Atalho 'toboga': entre no balneário para usar o tobogã especial.");
+                return;
+            }
+            Vector2Int center = world.CurrentSector;
+            const int maxRadius = 8;
+            for (int radius = 0; radius <= maxRadius; radius++)
+            {
+                for (int x = -radius; x <= radius; x++)
+                for (int z = -radius; z <= radius; z++)
+                {
+                    if (radius > 0 && Mathf.Abs(x) != radius && Mathf.Abs(z) != radius) continue;
+                    var cell = center+new Vector2Int(x,z);
+                    var layout = new BalnearioLayout(world.Seed,cell);
+                    if (!layout.slideSpecial) continue;
+                    world.EnsureSector(cell);
+                    var root = world.GetSectorRoot(cell);
+                    var sequence = root != null ? root.GetComponent<TobogaSequence>() : null;
+                    if (sequence == null) continue;
+                    Vector3 feet = root.TransformPoint(sequence.Approach);
+                    float yaw = root.eulerAngles.y+sequence.ApproachForward;
+                    walker.Teleport(feet,yaw);
+                    Debug.Log($"Atalho 'toboga': setor {cell}, variante {layout.slideVariant}.");
+                    return;
+                }
+            }
+            Debug.LogWarning("Atalho 'toboga': nenhum tobogã especial por perto.");
         }
 
         private void EnterBalneario()

@@ -13,6 +13,8 @@ namespace Ermo
         WaterSlideRide parkRide, skyRide;
         Vector3 skyStart, vortexCenter;
         float skyYaw, skyPitch, waterSurface;
+        Vector3 approach;
+        float approachYaw;
         bool entered, vortexStarted;
 
         public void Initialize(WaterSlideRide park, WaterSlideRide sky,
@@ -22,6 +24,11 @@ namespace Ermo
             skyYaw = yaw; skyPitch = pitch; vortexCenter = vortex; waterSurface = surface;
             if (skyRide != null) skyRide.SetSkyEnd(Vortex);
         }
+
+        // Sector-local standing spot at the top of the model's own stairs.
+        public Vector3 Approach => approach;
+        public float ApproachForward => approachYaw;
+        public void SetApproach(Vector3 point,float yaw) { approach = point; approachYaw = yaw; }
 
         // Called by the park ride when the closed tube ends. The rider is
         // already lying down and the park is far below the cloud layer.
