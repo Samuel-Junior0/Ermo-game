@@ -26,6 +26,7 @@ namespace Ermo
         public Material DarkMetal { get; private set; }
         public Material Rust { get; private set; }
         public Material Glass { get; private set; }
+        public Material BusWindow { get; private set; }
         public Material BusDoorGlass { get; private set; }
         public Material Skylight { get; private set; }
         public Material SkylightGlow { get; private set; }
@@ -91,6 +92,10 @@ namespace Ermo
             DarkMetal = Lit("Dark metal", new Color(.10f, .11f, .12f), null, .45f, .35f);
             Rust = Lit("Rust", new Color(.37f, .20f, .11f), null, .08f, .15f);
             Glass = Lit("Dirty glass", new Color(.055f, .085f, .095f), null, .82f, .08f);
+            // The bus model's windows are a separate submesh, so they can be
+            // real glass: the cabin is the model itself and has to be visible
+            // through them, from inside and from the platform.
+            BusWindow = GlassPane("Bus window", new Color(.60f, .72f, .74f, .18f));
             BusDoorGlass = Lit("Bus door glass", Color.white,
                 MakeTexture("rodoviaria_bus_door_glass", 64, BusDoorGlassPixels), .9f, .05f);
             Skylight = Lit("Skylight", new Color(.70f, .80f, .80f), null, .25f);
@@ -181,10 +186,66 @@ namespace Ermo
                 renderer.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
                 renderer.receiveShadows = true;
             }
+            if (name == "Onibus") AttachBusDoor(go);
             return go;
         }
 
+        // The bus body is exported with an open doorway; the door itself is a
+        // second model whose origin sits on the hinge.
+        private void AttachBusDoor(GameObject bus)
+        {
+            var hinge = new Vector3(1.68f, 0f, 4.82f);
+            var data = Resources.Load<TextAsset>(ModelRoot + "Onibus_porta");
+            if (data != null)
+            {
+                var parts = data.text.Trim().Split(' ');
+                var values = new float[3];
+                bool valid = true;
+                for (int i = 0; i < 3; i++)
+                    valid &= float.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture,
+                        out values[i]);
+                if (valid) hinge = new Vector3(values[0], values[1], values[2]);
+            }
+
+            var pivot = new GameObject("Dobradiça da porta").transform;
+            pivot.SetParent(bus.transform, false);
+            pivot.localPosition = hinge;
+            var door = Attach("OnibusPorta", pivot);
+            if (door == null)
+            {
+                UnityEngine.Object.Destroy(pivot.gameObject);
+                return;
+            }
+            PrepareBus(bus);
+            pivot.gameObject.AddComponent<BusDoor>().Initialize(door.transform);
+        }
+
         public bool HasModel(string name) => Resources.Load<GameObject>(ModelRoot + name) != null;
+
+        // Instantiates an extra part (the bus door) in the local frame of an
+        // already placed model, without recentering it like Place does.
+        public GameObject Attach(string name, Transform parent)
+        {
+            var template = Template(name);
+            if (template == null) return null;
+            var go = UnityEngine.Object.Instantiate(template, parent, false);
+            go.name = name;
+            go.hideFlags = HideFlags.None;
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
+            go.SetActive(true);
+            foreach (var renderer in go.GetComponentsInChildren<Renderer>())
+            {
+                renderer.shadowCastingMode = ShadowCastingMode.On;
+                renderer.receiveShadows = true;
+            }
+            return go;
+        }
+
+        // The bus door is a separate model, so it needs the same material pass
+        // the whole bus gets inside Place.
+        public void PrepareBus(GameObject bus) => FixBusMaterials(bus);
 
         public Bounds BoundsOf(GameObject go)
         {
@@ -293,7 +354,7 @@ namespace Ermo
                     var source = shared[i];
                     if (source == null) continue;
                     string name = source.name.Replace("Model ", "").Replace(" (Instance)", "");
-                    if (name != "body" && name != "plastico") continue;
+                    if (name != "body" && name != "carroceria" && name != "plastico") continue;
                     string key = "tint|" + name + "|" + tint;
                     if (!converted.TryGetValue(key, out var tinted))
                     {
@@ -331,6 +392,7 @@ namespace Ermo
                     {
                         case "tire": replacement = Rubber; break;
                         case "metal": replacement = Metal; break;
+                        case "vidro": replacement = BusWindow; break;
                         case "porta": replacement = BusDoorGlass; break;
                         case "porta_frame": replacement = DarkPaint; break;
                         case "porta_handle": replacement = DarkMetal; break;
@@ -373,6 +435,27 @@ namespace Ermo
             material.SetFloat("_Cull", 2);
             material.enableInstancing = true;
             materials.Add(material);
+            return material;
+        }
+
+        // Alpha-blended, double-sided pane: the bus windows are single sheets
+        // and are looked at from both the platform and the cabin. Glass casts
+        // no shadow, so daylight still reaches the seats through the windows.
+        private Material GlassPane(string name, Color color)
+        {
+            var material = Lit(name, color, null, .92f);
+            material.SetFloat("_Surface", 1f);
+            material.SetFloat("_Blend", 0f);
+            material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+            material.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_ZWrite", 0f);
+            material.SetFloat("_Cull", 0f);
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.DisableKeyword("_ALPHATEST_ON");
+            material.SetShaderPassEnabled("ShadowCaster", false);
+            material.renderQueue = (int)RenderQueue.Transparent;
             return material;
         }
 

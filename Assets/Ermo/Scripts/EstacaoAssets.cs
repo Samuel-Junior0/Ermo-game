@@ -23,6 +23,8 @@ namespace Ermo
         public Material LightStrip { get; private set; }
         public Material FloorHall { get; private set; }
         public Material FloorPlatform { get; private set; }
+        public Material MezzanineFloor { get; private set; }
+        public Material PlatformCurb { get; private set; }
         public Material TileBlue { get; private set; }
         public Material CounterTop { get; private set; }
         public Material SeatGreen { get; private set; }
@@ -31,9 +33,11 @@ namespace Ermo
         public Material DarkMetal { get; private set; }
         public Material Dark { get; private set; }
         public Material SafetyYellow { get; private set; }
+        public Material Tactile { get; private set; }
         public Material WhitePaint { get; private set; }
         public Material RoadAsphalt { get; private set; }
         public Material RoadLine { get; private set; }
+        public Material RoadCenter { get; private set; }
         public Material RoadShoulder { get; private set; }
         public Material Grass { get; private set; }
         public Material HillGrass { get; private set; }
@@ -83,18 +87,24 @@ namespace Ermo
             var busFloor = MakeTexture("estacao_bus_floor", 32, BusFloorPixels);
             var curtain = MakeTexture("estacao_curtain", 32, CurtainPixels);
             var concrete = Base.Concrete != null ? Base.Concrete.GetTexture("_BaseMap") : null;
+            var plaster = Settings != null ? Settings.plasterTexture : null;
+            var skin = PrologoSkin.Load();
 
-            Wall = Lit("Station plaster", new Color(.94f, .92f, .85f), Settings != null ? Settings.plasterTexture : null, .04f);
-            WallBand = Lit("Station lower band", new Color(.30f, .40f, .34f), null, .08f);
-            Concrete = Lit("Exposed concrete", Color.white, concrete, .05f);
+            Wall = Lit("Station plaster", Color.white, Photo(skin, skin?.concreteWall, plaster), .04f);
+            var band = Photo(skin, skin?.bandedWall, null);
+            WallBand = Lit("Station lower band", band != null ? Color.white : new Color(.30f, .40f, .34f), band, .08f);
+            Concrete = Lit("Exposed concrete", Color.white, Photo(skin, skin?.darkConcrete, concrete), .05f);
             Ceiling = Lit("Green ribbed ceiling", Color.white, ribCeiling, .18f, .12f);
             Skylight = Lit("Day skylight", new Color(.82f, .90f, .92f), null, .20f);
             Emission(Skylight, new Color(.68f, .82f, .86f), 1.35f);
             LightStrip = Lit("Ceiling light strip", new Color(.98f, .96f, .86f), null, .1f);
             Emission(LightStrip, new Color(1f, .94f, .78f), 2.1f);
-            FloorHall = Lit("Hall terrazzo", Color.white, terrazzo, .24f);
-            FloorPlatform = Base.FloorPlatform;
-            TileBlue = Lit("Blue ticket tile", Color.white, blueTile, .26f);
+            FloorHall = Lit("Hall floor", Color.white, Photo(skin, skin?.hallFloor, terrazzo), .24f);
+            FloorPlatform = Lit("Platform floor", Color.white, Photo(skin, skin?.platformFloor,
+                Base.FloorPlatform != null ? Base.FloorPlatform.GetTexture("_BaseMap") : null), .12f);
+            MezzanineFloor = Lit("Mezzanine floor", Color.white, Photo(skin, skin?.lightTile, terrazzo), .18f);
+            PlatformCurb = Lit("Platform curb", Color.white, Photo(skin, skin?.stripedConcrete, concrete), .08f);
+            TileBlue = Lit("Blue ticket tile", Color.white, Photo(skin, skin?.blueTile, blueTile), .26f);
             CounterTop = Lit("Counter stone", new Color(.62f, .61f, .58f), null, .38f);
             SeatGreen = Lit("Green fibreglass", Color.white, seatGreen, .55f);
             SeatFrame = Lit("Bench frame", new Color(.30f, .31f, .30f), null, .5f, .4f);
@@ -102,17 +112,22 @@ namespace Ermo
             DarkMetal = Base.DarkMetal;
             Dark = Base.DarkPaint;
             SafetyYellow = Base.SafetyYellow;
+            var tactile = Photo(skin, skin?.safetyStripes, null);
+            Tactile = Lit("Tactile strip", tactile != null ? Color.white : new Color(.72f, .55f, .10f), tactile, .10f);
             WhitePaint = Base.WhitePaint;
-            RoadAsphalt = Lit("Day asphalt", new Color(.62f, .63f, .62f), Base.Asphalt != null ? Base.Asphalt.GetTexture("_BaseMap") : null, .10f);
+            RoadAsphalt = Lit("Day asphalt", new Color(.88f, .89f, .87f), Photo(skin, skin?.darkAsphalt,
+                Base.Asphalt != null ? Base.Asphalt.GetTexture("_BaseMap") : null), .10f);
             RoadLine = Lit("Road paint", new Color(.86f, .86f, .82f), null, .05f);
+            var centre = Photo(skin, skin?.wornYellow, null);
+            RoadCenter = Lit("Road centre paint", centre != null ? Color.white : new Color(.78f, .62f, .14f), centre, .05f);
             RoadShoulder = Lit("Road shoulder", new Color(.46f, .43f, .35f), null, .03f);
             var grassTexture = Settings != null ? Settings.grassTexture : null;
-            Grass = Lit("Day grass", new Color(.94f, .98f, .88f), grassTexture, .03f);
-            HillGrass = Lit("Distant grass", new Color(.55f, .64f, .50f), grassTexture, .02f);
+            Grass = Lit("Day grass", new Color(.98f, 1f, .92f), Photo(skin, skin?.grass, grassTexture), .03f);
+            HillGrass = Lit("Distant grass", new Color(.62f, .70f, .56f), Photo(skin, skin?.grass, grassTexture), .02f);
             Fence = Lit("Fence wire", new Color(.52f, .54f, .52f), null, .50f, .35f);
             Pole = Lit("Concrete pole", new Color(.68f, .68f, .64f), null, .06f);
             Wire = Lit("Power line", new Color(.08f, .08f, .08f), null, .30f);
-            HouseWall = Lit("House whitewash", new Color(.92f, .90f, .80f), Settings != null ? Settings.plasterTexture : null, .03f);
+            HouseWall = Lit("House whitewash", Color.white, Photo(skin, skin?.stainedWall, plaster), .03f);
             HouseRoof = Lit("Tile roof", new Color(.86f, .82f, .78f), Settings != null ? Settings.roofTexture : null, .05f);
             HouseDoor = Lit("House door", new Color(.20f, .15f, .11f), null, .10f);
             TreeLeaf = Lit("Tree leaf", new Color(.46f, .58f, .38f), Settings != null ? Settings.leafTexture : null, .02f);
@@ -142,6 +157,11 @@ namespace Ermo
             foreach (var texture in textures) if (texture != null) UnityEngine.Object.Destroy(texture);
             materials.Clear(); textures.Clear(); tiled.Clear();
         }
+
+        // The prologue textures are optional: without the skin asset every
+        // surface keeps the texture it was built with.
+        private static Texture Photo(PrologoSkin skin, Texture2D photo, Texture fallback) =>
+            skin != null && photo != null ? photo : fallback;
 
         public Material Lit(string name, Color color, Texture texture, float smoothness, float metallic = 0f)
         {

@@ -83,6 +83,17 @@ namespace Ermo
         public void PlayTicket() => PlayOneShot(punchClip, .32f);
         public void PlayDoor() => PlayOneShot(hissClip, .38f);
         public void PlaySeat() => PlayOneShot(clunkClip, .12f);
+
+        // A single footstep, for the scripted walk of the opening film (the
+        // automatic step tracker is off while the walker is input-locked).
+        public void PlayStep(float volume = .15f)
+        {
+            if (steps == null || stepClip == null) return;
+            steps.pitch = .93f + UnityEngine.Random.value * .12f;
+            steps.panStereo = stepLeft ? -.05f : .05f;
+            stepLeft = !stepLeft;
+            steps.PlayOneShot(stepClip, Mathf.Clamp01(volume) * master * (muffled ? .6f : 1f));
+        }
         public void PlayRustle() => PlayOneShot(glideClip, .20f);
 
         public void StartEngine()

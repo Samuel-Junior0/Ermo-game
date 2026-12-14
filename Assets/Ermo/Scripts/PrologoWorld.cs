@@ -28,12 +28,13 @@ namespace Ermo
         public PrologoRoad Road { get; private set; }
         public Transform StationRoot => station;
         public Vector3 TurnstilePoint => new Vector3(0f, 1.1f, TurnstileZ);
-        public Vector3 BusDoorPoint => new Vector3(-5.15f, 1.25f, BusCenterZ + 4.8f);
+        public Vector3 BusDoorPoint => new Vector3(-5.7f, 1.25f, BusCenterZ + 4.4f);
         public bool TurnstilePassed { get; private set; }
 
         private Transform station, structure, props, models, lights, upper;
         private RodoviariaGeometry geo;
         private GameObject busExterior;
+        private BusDoor busDoor;
         private Transform armPivot;
         private BoxCollider turnstileBarrier;
         private float armAngle, armTarget;
@@ -110,9 +111,11 @@ namespace Ermo
             if (station != null) station.gameObject.SetActive(false);
         }
 
-        public void HideBusExterior()
+        // 0 = closed, 1 = fully open. The cutscene drives this while the
+        // passenger climbs aboard.
+        public void SetBusDoorOpen(float amount)
         {
-            if (busExterior != null) busExterior.SetActive(false);
+            if (busDoor != null) busDoor.SetOpen(amount);
         }
 
         public void ShowInterior()
