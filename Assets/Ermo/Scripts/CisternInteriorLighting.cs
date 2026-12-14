@@ -2,27 +2,30 @@ using UnityEngine;
 
 namespace Ermo
 {
-    // Reuses the same room-lighting terms as HouseInteriorLighting, but the
-    // bounds come from the reservoir shell. The outer concrete stays in the
-    // meadow light while the inside reads as a sealed, dark chamber.
+    // Same room-lighting terms used by the houses, but the cistern room is a
+    // round volume: a box would classify the whole outer dome as dark. Only
+    // surfaces inside the inner shell and facing it stay in shade.
     public sealed class CisternInteriorLighting : MonoBehaviour
     {
         private Material material;
         private Bounds room;
+        private Vector4 cylinder;
         private Matrix4x4 lastMatrix;
 
         public Bounds RoomBounds => room;
 
-        public void Initialize(Material wall, Bounds localRoom)
+        public void Initialize(Material wall, Bounds localRoom, Vector3 center, float radius, float rimY)
         {
             if (wall == null || wall.shader == null || wall.shader.name != "Ermo/Meadow") return;
             room = localRoom;
+            cylinder = new Vector4(center.x, center.z, radius, rimY);
             material = new Material(wall) { name = wall.name + " — cistern interior" };
             material.SetFloat("_ErmoInteriorEnabled", 1);
-            material.SetVector("_ErmoInteriorMin", room.min);
-            material.SetVector("_ErmoInteriorMax", room.max);
             material.SetFloat("_ErmoInteriorRoof", 0);
             material.SetInteger("_ErmoPortalCount", 0);
+            material.SetVector("_ErmoInteriorCylinder", cylinder);
+            material.SetVector("_ErmoInteriorMin", new Vector4(center.x, room.min.y, center.z, 0));
+            material.SetVector("_ErmoInteriorMax", new Vector4(center.x, room.max.y, center.z, 0));
 
             foreach (var renderer in GetComponentsInChildren<MeshRenderer>(true))
             {
@@ -48,8 +51,9 @@ namespace Ermo
             if (!force && matrix == lastMatrix) return;
             lastMatrix = matrix;
             material.SetMatrix("_ErmoInteriorWorldToLocal", matrix);
-            material.SetVector("_ErmoInteriorMin", room.min);
-            material.SetVector("_ErmoInteriorMax", room.max);
+            material.SetVector("_ErmoInteriorMin", new Vector4(cylinder.x, room.min.y, cylinder.y, 0));
+            material.SetVector("_ErmoInteriorMax", new Vector4(cylinder.x, room.max.y, cylinder.y, 0));
+            material.SetVector("_ErmoInteriorCylinder", cylinder);
         }
 
         private void OnDestroy()

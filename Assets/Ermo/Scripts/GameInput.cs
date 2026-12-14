@@ -11,6 +11,7 @@ namespace Ermo
     //   left stick / WASD      walk
     //   right stick / mouse    look
     //   A / Space              jump, confirm in menus
+    //   Ctrl / C               crouch; underwater it dives (Space rises)
     //   X / E                  interact
     //   LB / Shift             run
     //   Start / Esc / F1       pause, back out of menus
@@ -37,6 +38,7 @@ namespace Ermo
         public static string LookPrompt => UsingGamepad ? "Analógico dir." : "Mouse";
         public static string RunPrompt => UsingGamepad ? "LB" : "Shift";
         public static string JumpPrompt => UsingGamepad ? "A" : "Espaço";
+        public static string CrouchPrompt => UsingGamepad ? "R3" : "Ctrl";
         public static string InteractPrompt => UsingGamepad ? "X" : "E";
         public static string PausePrompt => UsingGamepad ? "Start" : "Esc";
         public static string InfoPrompt => UsingGamepad ? "Y" : "H";
@@ -90,6 +92,14 @@ namespace Ermo
             TrackScheme();
             return (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame) ||
                    (Gamepad.current != null && Gamepad.current.buttonSouth.wasPressedThisFrame);
+        }
+
+        public static bool CrouchHeld()
+        {
+            TrackScheme();
+            return (Keyboard.current != null &&
+                    (Keyboard.current.leftCtrlKey.isPressed || Keyboard.current.cKey.isPressed)) ||
+                   (Gamepad.current != null && Gamepad.current.rightStickButton.isPressed);
         }
 
         public static bool InteractPressed()

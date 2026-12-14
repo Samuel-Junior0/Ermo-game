@@ -194,7 +194,7 @@ namespace Ermo
             GUI.color = new Color(.90f, .91f, .80f, .92f);
             if (!walker.MenuOpen && showInfo && Time.unscaledTime - startedAt < 16f && !world.Completed)
                 GUI.Label(new Rect(28, height - 62, 760, 48),
-                    "WASD  caminhar    SHIFT  correr    ESPAÇO  pular    MOUSE  olhar    E  examinar / ler\nESC / F1  opções    H  interface    J  caderno de pistas", small);
+                    "WASD  caminhar    SHIFT  correr    ESPAÇO  pular    MOUSE  olhar    E  examinar / ler\nCTRL  agachar    ESC / F1  opções    H  interface    J  caderno de pistas", small);
             if (!walker.MenuOpen)
             {
                 DrawClueHud(width, height);

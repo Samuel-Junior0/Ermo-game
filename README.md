@@ -18,10 +18,11 @@ Observe o lugar. Explore as casas e os caminhos. Preste atenção ao que parece 
 | --- | --- |
 | **W A S D** | Andar |
 | **Shift esquerdo** | Correr |
-| **Espaço** | Pular |
+| **Ctrl** ou **C** | Agachar; dentro d'água, mergulhar |
+| **Espaço** | Pular; dentro d'água, subir |
 | **Mouse** | Olhar ao redor |
 | **E** | Interagir com portas, janelas e escadas quando aparecer o aviso |
 | **Esc** ou **F1** | Abrir opções |
 | **H** | Mostrar ou ocultar as dicas |
 
-Nas escadas das caixas-d'água, use **W/S** para subir ou descer. **E** solta da escada; **Espaço** também permite sair pulando.
+Nas piscinas fundas, **Ctrl/C** afunda o jogador abaixo da superfície e **Espaço** traz de volta à tona. Nas escadas das caixas-d'água, use **W/S** para subir ou descer. **E** solta da escada; **Espaço** também permite sair pulando.

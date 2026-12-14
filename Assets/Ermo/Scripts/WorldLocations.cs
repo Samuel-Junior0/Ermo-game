@@ -149,11 +149,56 @@ namespace Ermo
         {
             Vector3 local = Quaternion.Euler(0, group.rotation, 0) * new Vector3(offset.x, 0, offset.y);
             float x = group.anchor.x + local.x, z = group.anchor.y + local.z;
+            if (kind == PropKind.WaterTower)
+            {
+                Vector2 flat = FlatCisternPoint(group,local,x,z);
+                x = flat.x; z = flat.y;
+            }
             record.props.Add(new PropRecord
             {
                 id = id, groupId = group.id, groupAnchor = group.anchor, kind = kind,
                 position = sampler.Point(x, z), rotation = group.rotation
             });
+        }
+
+        // Cisterns need a calmer base than the rest of the meadow. Try a small
+        // fan of positions around the house (or around the standalone anchor)
+        // and keep the flattest one that is still close and away from the road.
+        private Vector2 FlatCisternPoint(Candidate group, Vector3 localOffset, float fallbackX, float fallbackZ)
+        {
+            bool attached = localOffset.sqrMagnitude > .01f;
+            float baseAngle = attached ? Mathf.Atan2(localOffset.z,localOffset.x) : 0f;
+            float[] radii = attached ? new[] { 12f, 16f, 20f, 24f } : new[] { 0f, 5f, 9f };
+            int steps = attached ? 7 : 8;
+            float bestScore = float.PositiveInfinity;
+            Vector2 best = new Vector2(fallbackX,fallbackZ);
+            for (int r = 0; r < radii.Length; r++)
+                for (int i = 0; i < steps; i++)
+                {
+                    float angle = attached
+                        ? baseAngle + Mathf.Lerp(-70f,70f,steps==1?0f:i/(float)(steps-1))*Mathf.Deg2Rad
+                        : i*Mathf.PI*2/steps;
+                    float x = group.anchor.x + Mathf.Cos(angle)*radii[r];
+                    float z = group.anchor.y + Mathf.Sin(angle)*radii[r];
+                    if (sampler.RoadDistance(x,z) < 14f) continue;
+                    float score = Flatness(x,z);
+                    if (score >= bestScore) continue;
+                    bestScore = score; best = new Vector2(x,z);
+                }
+            return best;
+        }
+
+        private float Flatness(float x, float z)
+        {
+            float min = float.PositiveInfinity, max = float.NegativeInfinity;
+            for (int i = 0; i < 9; i++)
+            {
+                float angle = i*Mathf.PI*2/8;
+                float radius = i == 0 ? 0f : 3f;
+                float h = sampler.Height(x+Mathf.Cos(angle)*radius,z+Mathf.Sin(angle)*radius);
+                min = Mathf.Min(min,h); max = Mathf.Max(max,h);
+            }
+            return max-min;
         }
         private static float Range(System.Random rng, float min, float max) => min + (float)rng.NextDouble() * (max - min);
     }

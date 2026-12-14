@@ -189,7 +189,9 @@ namespace Ermo.Editor
             Note($"Fim: ({end.x:F1}, {end.y:F1}, {end.z:F1}), chunks {world.LoadedChunkCount}.");
             Require(end.y > -1f, "O jogador caiu do piso da escola.");
             Require(new Vector2(end.x - 36f, end.z - 156f).magnitude < 1f, $"O jogador parou longe do alvo: {end:F1}.");
-            Require(world.LoadedChunkCount <= 9, $"Chunks demais carregados: {world.LoadedChunkCount}.");
+            int loadSide = SchoolWorld.ViewRadius * 2 + 1;
+            Require(world.LoadedChunkCount <= loadSide * loadSide,
+                $"Chunks demais carregados: {world.LoadedChunkCount}.");
             Require(world.LoadedChunkCount >= 5, $"Chunks de menos carregados: {world.LoadedChunkCount}.");
             CheckStreaming();
             Shot("05_fim", .012f);

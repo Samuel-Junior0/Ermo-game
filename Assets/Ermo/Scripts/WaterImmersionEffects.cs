@@ -64,6 +64,30 @@ namespace Ermo
             bed.volume = Volume*.36f; bed.Play();
         }
 
+        // Ordinary cisterns only get the splash and the wet lens. No submerged
+        // rumble, no audio muffle: those belong to the impossible passage.
+        public void SplashIn()
+        {
+            Entries++; Splash = 1; wetRemaining = 7; Wetness = 1;
+            if (events == null) return;
+            events.volume = Volume;
+            events.PlayOneShot(waterJump != null ? waterJump : entry,.85f);
+        }
+
+        public void SplashOut()
+        {
+            Exits++; Splash = .65f; wetRemaining = 7; Wetness = 1;
+            if (events == null) return;
+            events.volume = Volume;
+            events.PlayOneShot(exit,.7f);
+        }
+
+        public void KeepWet()
+        {
+            wetRemaining = 7;
+            Wetness = 1;
+        }
+
         public void PlayWaterStep(bool running)
         {
             if (events == null || paused || Volume <= 0) return;

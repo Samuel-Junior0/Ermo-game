@@ -24,6 +24,8 @@ Shader "Ermo/Pixel Lens"
             // SchoolShift. Ficam fora do material para a fase não precisar
             // conhecer o PixelDisplay.
             float _ErmoShiftAmount, _ErmoShiftPhase, _ErmoShiftFlash, _ErmoShiftRoll;
+            float _ErmoLensAmount;
+            float4 _ErmoLensCenter;
             struct Attributes { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
             struct Varyings { float4 vertex : SV_POSITION; float2 uv : TEXCOORD0; };
             Varyings Vert(Attributes input)
@@ -97,6 +99,19 @@ Shader "Ermo/Pixel Lens"
                 return saturate(bubble)*_WaterImmersion;
             }
             float2 SafeUV(float2 uv) { return clamp(uv,abs(_MainTex_TexelSize.xy)*.5,1-abs(_MainTex_TexelSize.xy)*.5); }
+            float2 CisternLensUV(float2 uv)
+            {
+                if (_ErmoLensAmount <= .001) return uv;
+                float2 center = _ErmoLensCenter.xy;
+                float2 d = uv-center;
+                float r = length(d);
+                // A localized glass pull plus a slow radial ripple, strongest
+                // around the passage and fading toward the frame edges.
+                float2 pulled = center+d*(1-.06*_ErmoLensAmount);
+                float ripple = sin(r*34-_Time.y*3.1)*.008*_ErmoLensAmount*smoothstep(.55,0,r);
+                pulled += d/max(r,.0001)*ripple;
+                return saturate(pulled);
+            }
             float3 CaptureSample(float2 sensorUV)
             {
                 float2 p = sensorUV*2-1;
@@ -138,6 +153,7 @@ Shader "Ermo/Pixel Lens"
                 float2 coord = floor(input.uv*_MainTex_TexelSize.zw);
                 if (_Strength <= 0) return half4(tex2D(_MainTex,SafeUV(input.uv)).rgb,1);
                 input.uv = ShiftUV(input.uv);
+                input.uv = CisternLensUV(input.uv);
                 if (_FoundFootage > .5 && _LegacyVhs < .5)
                 {
                     // Optical barrel distortion and restrained radial chromatic

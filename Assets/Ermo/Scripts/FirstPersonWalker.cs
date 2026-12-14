@@ -25,6 +25,9 @@ namespace Ermo
         private float traversalRoll;
         [SerializeField, Range(.2f, 2)] private float jumpHeight = .85f;
         private const float Gravity = 22;
+        // Standing capsule and eye (initialized below) plus the crouched pose.
+        private const float StandHeight = 1.78f, CrouchHeight = .95f;
+        private const float StandEye = 1.65f, CrouchEye = .88f;
         private CharacterController controller;
         private WorldSettings settings;
         private float yaw, pitch, fallSpeed;
@@ -33,14 +36,18 @@ namespace Ermo
         private int suppressJumpFrame = -1;
         private float wakeDuration = 2.2f;
         private bool lyingWake;
+        private float crouchAmount;
+        private bool riseHeld;
+        public bool IsCrouching => crouchAmount > .5f;
+        public bool HeadUnderwater { get; private set; }
         public void Initialize(WorldSettings worldSettings)
         {
             settings = worldSettings;
             controller = GetComponent<CharacterController>();
-            controller.height = 1.78f; controller.radius = .28f; controller.center = Vector3.up * .89f;
+            controller.height = StandHeight; controller.radius = .28f; controller.center = Vector3.up * (StandHeight * .5f);
             controller.stepOffset = .32f; controller.slopeLimit = 55;
             ViewOrientation = new GameObject("View orientation — mouse / wake").transform;
-            ViewOrientation.SetParent(transform,false); ViewOrientation.localPosition = Vector3.up*1.65f;
+            ViewOrientation.SetParent(transform,false); ViewOrientation.localPosition = Vector3.up*StandEye;
             var motion = new GameObject("Handheld motion — additive offsets");
             motion.transform.SetParent(ViewOrientation,false);
             Handheld = motion.AddComponent<HandheldCameraMotion>(); Handheld.Initialize(this,settings);
@@ -54,6 +61,7 @@ namespace Ermo
             yaw = 0; pitch = 30;
             InputLocked = false;
             lyingWake = false;
+            crouchAmount = 0f; riseHeld = false; HeadUnderwater = false;
             wakeDuration = 2.2f;
             wakeStartedAt = Time.unscaledTime;
             ViewOrientation.localPosition = Vector3.up * 1.12f;
@@ -115,20 +123,73 @@ namespace Ermo
             LookDeltaDegrees = delta;
             yaw += delta.x; pitch = Mathf.Clamp(pitch - delta.y, -82, 82);
             transform.rotation = Quaternion.Euler(0, yaw, 0);
-            ViewOrientation.localPosition = Vector3.up*1.65f;
-            ViewOrientation.localRotation = Quaternion.Euler(pitch,0,traversalRoll);
-            if (TraversalActive) return;
+            if (TraversalActive)
+            {
+                ViewOrientation.localPosition = Vector3.up*StandEye;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch,0,traversalRoll);
+                return;
+            }
             float x = (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0);
             float z = (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0);
             Vector2 input = Vector2.ClampMagnitude(new Vector2(x, z), 1);
-            bool running = keyboard.leftShiftKey.isPressed && input.y > 0;
+            // Crouching: hold Ctrl (or C). Inside a pool, Space releases the
+            // crouch so the player rises back to the floating height.
+            bool inWater = TryGetWater(out float waterSurface, out _);
+            bool crouchHeld = GameInput.CrouchHeld();
+            if (inWater && keyboard.spaceKey.isPressed) crouchHeld = false;
+            TickCrouch(crouchHeld,Time.deltaTime);
+            riseHeld = inWater && keyboard.spaceKey.isPressed;
+            ViewOrientation.localPosition = Vector3.up*Mathf.Lerp(StandEye,CrouchEye,crouchAmount);
+            ViewOrientation.localRotation = Quaternion.Euler(pitch,0,0);
+            bool running = keyboard.leftShiftKey.isPressed && input.y > 0 && !IsCrouching;
             IsRunning = running;
-            float targetSpeed = input.magnitude * (running ? 6.2f : 3.3f);
+            float targetSpeed = input.magnitude * (running ? 6.2f : Mathf.Lerp(3.3f,1.7f,crouchAmount));
             smoothedSpeed = Mathf.MoveTowards(smoothedSpeed, targetSpeed, Time.deltaTime * 12);
             Vector3 movement = (transform.right * input.x + transform.forward * input.y).normalized * smoothedSpeed;
             if (keyboard.spaceKey.wasPressedThisFrame && Time.frameCount != suppressJumpFrame) TryJump();
             MoveCharacter(movement,Time.deltaTime);
+            HeadUnderwater = inWater && View.transform.position.y < waterSurface-.02f;
             View.fieldOfView = Mathf.Lerp(View.fieldOfView, settings.fieldOfView + (running && !ReducedMotion ? 5.5f : 0), 1 - Mathf.Exp(-Time.deltaTime * 2));
+        }
+
+        // Hold Ctrl (or C): the capsule shrinks from the feet up and the eye
+        // follows. Standing back up waits until there is room overhead.
+        private void TickCrouch(bool held, float deltaTime)
+        {
+            if (held) crouchAmount = Mathf.MoveTowards(crouchAmount,1f,deltaTime*6f);
+            else if (crouchAmount > 0f && CanStand()) crouchAmount = Mathf.MoveTowards(crouchAmount,0f,deltaTime*6f);
+            float height = Mathf.Lerp(StandHeight,CrouchHeight,crouchAmount);
+            controller.height = height;
+            controller.center = Vector3.up*(height*.5f);
+        }
+
+        private bool CanStand()
+        {
+            if (controller == null) return true;
+            float radius = controller.radius*.95f;
+            Vector3 feet = transform.position;
+            foreach (var hit in Physics.OverlapCapsule(feet+Vector3.up*(controller.radius+.02f),
+                feet+Vector3.up*(StandHeight-controller.radius),radius,~0,QueryTriggerInteraction.Ignore))
+            {
+                if (hit == null || hit.transform == transform || hit.transform.IsChildOf(transform)) continue;
+                return false;
+            }
+            return true;
+        }
+
+        private void ResetCrouch()
+        {
+            crouchAmount = 0f; riseHeld = false; HeadUnderwater = false;
+            if (controller == null) return;
+            controller.height = StandHeight;
+            controller.center = Vector3.up*(StandHeight*.5f);
+        }
+
+        private bool TryGetWater(out float surface, out float floor)
+        {
+            surface = floor = 0f;
+            var water = WaterWorld.Instance;
+            return water != null && water.TryGetPoolWater(transform.position,out surface,out floor);
         }
 
         // Menus that close on the same key as the jump (Space) must not make the
@@ -137,7 +198,7 @@ namespace Ermo
 
         public bool TryJump()
         {
-            if (!enabled || MenuOpen || WakingUp || TraversalActive || controller == null || !controller.enabled || !controller.isGrounded || fallSpeed > 0)
+            if (!enabled || MenuOpen || WakingUp || TraversalActive || controller == null || !controller.enabled || !controller.isGrounded || IsCrouching || fallSpeed > 0)
                 return false;
             fallSpeed = Mathf.Sqrt(2*Gravity*jumpHeight);
             return true;
@@ -150,10 +211,21 @@ namespace Ermo
             if (TraversalActive || deltaTime <= 0 || controller == null || !controller.enabled) return;
             if (controller.isGrounded && fallSpeed < 0) fallSpeed = -2;
             fallSpeed = Mathf.Max(fallSpeed-Gravity*deltaTime,-35);
-            // Deep runout pools support the player at swimming height; shallow pools
-            // retain walking physics. Traversals still own the deliberate dive.
-            if (WaterWorld.Instance != null && WaterWorld.Instance.TryGetPoolWater(transform.position,out float surface,out float floor) &&
-                surface-floor > 1.7f && transform.position.y < surface-1)
+            // Inside a pool the same capsule handles the water: crouching sinks
+            // below the surface, Space rises, and otherwise the deep runout
+            // pools support the player at swimming height. Shallow pools keep
+            // walking physics. Traversals still own the deliberate dive.
+            bool water = TryGetWater(out float surface,out float floor);
+            bool inColumn = water && surface-transform.position.y > .9f;
+            if (inColumn && IsCrouching && !riseHeld)
+                fallSpeed = Mathf.MoveTowards(fallSpeed,-1.8f,deltaTime*20f);
+            else if (inColumn && riseHeld)
+            {
+                float floatFeet = surface-1.25f;
+                if (transform.position.y < floatFeet-.05f) fallSpeed = Mathf.MoveTowards(fallSpeed,2.4f,deltaTime*30f);
+                else if (fallSpeed > 0) fallSpeed = 0f;
+            }
+            else if (water && surface-floor > 1.7f && transform.position.y < surface-1)
             {
                 float buoyancy = Mathf.Clamp((surface-1.25f-transform.position.y)*3,-2,2.8f);
                 fallSpeed = controller.isGrounded && buoyancy > 0 ? buoyancy : Mathf.MoveTowards(fallSpeed,buoyancy,deltaTime*45);
@@ -165,6 +237,7 @@ namespace Ermo
         public bool BeginTraversal(bool lockLook)
         {
             if (TraversalActive || MenuOpen || WakingUp || !enabled) return false;
+            ResetCrouch();
             TraversalActive = true; TraversalLocksLook = lockLook;
             fallSpeed = 0; smoothedSpeed = 0; IsRunning = false;
             return true;
@@ -181,6 +254,7 @@ namespace Ermo
         {
             bool collision = controller != null && controller.enabled;
             if (controller != null) controller.enabled = false;
+            ResetCrouch();
             yaw = yawDegrees; pitch = -3f;
             transform.position = position;
             transform.rotation = Quaternion.Euler(0, yaw, 0);
@@ -207,6 +281,14 @@ namespace Ermo
         {
             yaw = heading; transform.rotation = Quaternion.Euler(0,yaw,0);
             SetTraversalPose(position,lookPitch,0);
+            ViewOrientation.localPosition = Vector3.up*eyeHeight;
+        }
+
+        // The whirlpool needs a roll the slide pose never uses.
+        public void SetVortexPose(Vector3 position, float heading, float lookPitch, float roll, float eyeHeight)
+        {
+            yaw = heading; transform.rotation = Quaternion.Euler(0,yaw,0);
+            SetTraversalPose(position,lookPitch,roll);
             ViewOrientation.localPosition = Vector3.up*eyeHeight;
         }
 

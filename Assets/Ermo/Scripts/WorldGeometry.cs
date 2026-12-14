@@ -7,7 +7,7 @@ namespace Ermo
     {
         private readonly List<Material> owned = new List<Material>();
         public readonly Material grass, road, plaster, roof, wood, glass, stone, door, dark, white, tank, wire, water, waterUnder, leaf, cisternWater;
-        public readonly Material concreteWhite, cisternMetal, cisternSpecialWater, cisternMosaic, cisternMirage, cisternShadow, cisternLeak;
+        public readonly Material concreteWhite, cisternMetal, cisternPoolWater, cisternTiles, cisternCollar;
         public readonly WorldSettings Settings;
         public WorldPalette(Shader shader, WorldSettings settings = null)
         {
@@ -42,23 +42,23 @@ namespace Ermo
             cisternWater.SetFloat("_ReflectionFloor",.10f);
             cisternWater.SetFloat("_WaterOpacity",.82f);
             cisternWater.SetFloat("_WellDepth",0f);
-            // Distant cisterns open into the Balneário: clear pool water that
-            // lets the mosaic floor show through the darkness.
-            cisternSpecialWater = Make(Resources.Load<Shader>("Ermo/Water/ReservoirWater"),"Cistern passage water",new Color(.10f,.52f,.58f));
-            cisternSpecialWater.SetColor("_DepthColor",new Color(.015f,.16f,.19f));
-            cisternSpecialWater.SetFloat("_WaveStrength",.045f);
-            cisternSpecialWater.SetFloat("_ReflectionFloor",.08f);
-            cisternSpecialWater.SetFloat("_WaterOpacity",.42f);
-            cisternSpecialWater.SetFloat("_WellDepth",0f);
-            concreteWhite = Make(shader, "White concrete", new Color(.86f,.87f,.845f));
-            cisternMetal = Make(shader, "Cistern metal hatch", new Color(.30f,.33f,.35f));
-            cisternMosaic = Make(Resources.Load<Shader>("Ermo/CisternMosaic"),"Pool mosaic in the dark",new Color(.05f,.62f,.74f));
-            cisternMosaic.SetTexture("_MainTex",Resources.Load<Texture2D>("Ermo/Rodoviaria/Modelos/tex_azulejo"));
-            cisternMosaic.SetFloat("_TextureScale",5f);
-            cisternMirage = Make(Resources.Load<Shader>("Ermo/CisternMirage"),"Cistern heat mirage",Color.white);
-            cisternShadow = Make(Resources.Load<Shader>("Ermo/CisternShadow"),"Impossible cistern shadow",new Color(.015f,.025f,.04f,.55f));
-            cisternShadow.SetColor("_Color",new Color(.015f,.025f,.04f,.55f));
-            cisternLeak = Make(Resources.Load<Shader>("Ermo/CisternLeak"),"Blue leak around the hatch",new Color(.30f,.82f,1f));
+            // Distant cisterns open into the Balneário: the same clear pool
+            // water and mosaic used by that phase.
+            cisternPoolWater = Make(Resources.Load<Shader>("Ermo/Water/PoolWater"),"Cistern passage water",new Color(.08f,.55f,.65f));
+            cisternPoolWater.SetColor("_DepthColor",new Color(.005f,.18f,.26f));
+            cisternPoolWater.SetFloat("_WaveStrength",.06f);
+            cisternPoolWater.SetFloat("_ReflectionFloor",.12f);
+            concreteWhite = Make(shader, "White concrete", new Color(1f,1f,1f));
+            concreteWhite.SetTexture("_MainTex",WhiteConcreteTexture());
+            concreteWhite.SetFloat("_TextureScale",3f);
+            cisternMetal = Make(shader, "Cistern metal hatch", new Color(.55f,.58f,.60f));
+            cisternTiles = Make(Resources.Load<Shader>("Ermo/BalnearioSurface"),"Cistern pool mosaic",new Color(.05f,.62f,.74f));
+            cisternTiles.SetTexture("_MainTex",PoolTileTexture());
+            cisternTiles.SetFloat("_Cull",0f);
+            cisternCollar = Make(shader, "Cistern concrete collar", new Color(1f,1f,1f));
+            cisternCollar.SetTexture("_MainTex",WhiteConcreteTexture());
+            cisternCollar.SetFloat("_TextureScale",3f);
+            cisternCollar.SetFloat("_Cull",0f);
             grass.SetFloat("_Grass", 1);
             road.SetFloat("_Road", 1);
             if (settings != null)
@@ -80,10 +80,10 @@ namespace Ermo
                 glass.SetColor("_BaseColor",new Color(.68f,.84f,.91f));
                 stone.SetTexture("_MainTex", Resources.Load<Texture2D>("Ermo/stone_ps1"));
                 stone.SetFloat("_TextureScale",1.5f);
-                concreteWhite.SetTexture("_MainTex", settings.plasterTexture);
-                concreteWhite.SetFloat("_TextureScale",2.6f);
                 foreach (var material in owned)
-                    if (material != grass && material != road && material != water && material != waterUnder) material.SetFloat("_Wobble",settings.vertexWobble);
+                    if (material != grass && material != road && material != water && material != waterUnder &&
+                        material != concreteWhite && material != cisternMetal && material != cisternCollar)
+                        material.SetFloat("_Wobble",settings.vertexWobble);
             }
         }
         private Material Make(Shader shader, string name, Color color)
@@ -92,6 +92,61 @@ namespace Ermo
             material.SetColor("_BaseColor", color);
             owned.Add(material);
             return material;
+        }
+        private static Texture2D whiteConcrete;
+        private static Texture2D WhiteConcreteTexture()
+        {
+            if (whiteConcrete != null) return whiteConcrete;
+            const int size = 128;
+            whiteConcrete = new Texture2D(size,size,TextureFormat.RGB24,false)
+            {
+                name = "White concrete",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+            var pixels = new Color[size*size];
+            for (int z = 0; z < size; z++)
+                for (int x = 0; x < size; x++)
+                {
+                    float broad = Mathf.PerlinNoise(x*.055f,z*.055f)-.5f;
+                    float fine = Mathf.PerlinNoise(x*.42f,z*.42f)-.5f;
+                    float value = .955f+broad*.045f+fine*.018f;
+                    // Faint formwork seams: horizontal, not a stone/brick pattern.
+                    if (z % 32 < 1) value *= .965f;
+                    // Sparse pin holes in the poured surface.
+                    float pore = Mathf.Repeat(Mathf.Sin(x*127.1f+z*311.7f)*43758.5f,1);
+                    if (pore > .996f) value *= .78f;
+                    value = Mathf.Clamp(value,.72f,1f);
+                    pixels[z*size+x] = new Color(value,value,value*.995f);
+                }
+            whiteConcrete.SetPixels(pixels);
+            whiteConcrete.Apply(false,true);
+            return whiteConcrete;
+        }
+        private static Texture2D poolTile;
+        private static Texture2D PoolTileTexture()
+        {
+            if (poolTile != null) return poolTile;
+            const int size = 128;
+            poolTile = new Texture2D(size,size,TextureFormat.RGB24,false)
+            {
+                name = "Cistern pool tiles",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+            var pixels = new Color[size*size];
+            for (int z = 0; z < size; z++)
+                for (int x = 0; x < size; x++)
+                {
+                    // Same 16 px mosaic grid as the Balneário pool basin.
+                    bool grout = x % 16 < 1 || z % 16 < 1;
+                    float noise = Mathf.PerlinNoise(x*.2f,z*.2f);
+                    float value = grout ? .55f : .85f+.15f*noise;
+                    pixels[z*size+x] = new Color(value,value,value);
+                }
+            poolTile.SetPixels(pixels);
+            poolTile.Apply(false,true);
+            return poolTile;
         }
         public void Dispose()
         {
@@ -115,7 +170,27 @@ namespace Ermo
             root.transform.SetParent(parent, false);
             float size = settings.chunkSize;
             root.transform.position = new Vector3(record.x * size, 0, record.z * size);
+            EnsureCisternMetrics();
             int n = settings.terrainResolution;
+            // The hole is measured to the sub-cell centre, so widen it by one
+            // half diagonal: the retained grass corners still end under the
+            // concrete collar instead of poking into the tank.
+            int cutSteps = Mathf.Clamp(Mathf.CeilToInt((size/n)/.13f),16,64);
+            float cutHalfDiagonal = Mathf.Sqrt(2f)*(size/n)/cutSteps*.5f;
+            float cutRadius = cisternHoleRadius + cutHalfDiagonal;
+            // The cut cells use the coarse cell plane, so their four corners must
+            // all be inside the flat part of the pad. Scale the pad with the cell
+            // size instead of assuming the 4 m default resolution.
+            float padInner = Mathf.Max(8f,cutRadius+Mathf.Sqrt(2f)*(size/n)+.30f);
+            float padOuter = padInner+4f;
+            // Cisterns are buried, so the meadow surface would slice their hollow
+            // interior. Every cistern near this chunk opens a real hole in the
+            // ground; the apron built with the prop hides the cut edge. The same
+            // list also levels a small pad so the cistern never straddles a slope.
+            var cisterns = new List<Vector3>();
+            sampler.CisternsNear(
+                new Vector2(record.x*size-40f, record.z*size-40f),
+                new Vector2((record.x+1)*size+40f, (record.z+1)*size+40f), cisterns);
             var heights = new float[(n+1)*(n+1)];
             var gridNormals = new Vector3[heights.Length];
             for (int z = 0; z <= n; z++)
@@ -124,18 +199,12 @@ namespace Ermo
                     int i = z*(n+1)+x;
                     float lx = x*size/n, lz = z*size/n;
                     float wx = record.x*size+lx, wz = record.z*size+lz;
-                    heights[i] = sampler.Height(wx,wz);
+                    heights[i] = CisternPaddedHeight(sampler,cisterns,wx,wz,padInner,padOuter);
                     // World-space derivatives keep lighting continuous along chunk boundaries.
-                    gridNormals[i] = new Vector3(sampler.Height(wx - .5f, wz) - sampler.Height(wx + .5f, wz),
-                        1, sampler.Height(wx, wz - .5f) - sampler.Height(wx, wz + .5f)).normalized;
+                    gridNormals[i] = new Vector3(
+                        CisternPaddedHeight(sampler,cisterns,wx - .5f, wz,padInner,padOuter) - CisternPaddedHeight(sampler,cisterns,wx + .5f, wz,padInner,padOuter),
+                        1, CisternPaddedHeight(sampler,cisterns,wx, wz - .5f,padInner,padOuter) - CisternPaddedHeight(sampler,cisterns,wx, wz + .5f,padInner,padOuter)).normalized;
                 }
-            // Cisterns are buried, so the meadow surface would slice their hollow
-            // interior. Every cistern near this chunk opens a real hole in the
-            // ground; the apron built with the prop hides the cut edge.
-            var cisterns = new List<Vector3>();
-            sampler.CisternsNear(
-                new Vector2(record.x*size-40f, record.z*size-40f),
-                new Vector2((record.x+1)*size+40f, (record.z+1)*size+40f), cisterns);
             var vertices = new List<Vector3>(n*n*4);
             var normals = new List<Vector3>(n*n*4);
             var colors = new List<Color>(n*n*4);
@@ -155,7 +224,7 @@ namespace Ermo
                     {
                         float dx = Mathf.Clamp(cisterns[i].x,wx0,wx1)-cisterns[i].x;
                         float dz = Mathf.Clamp(cisterns[i].z,wz0,wz1)-cisterns[i].z;
-                        cut = dx*dx+dz*dz <= CisternHoleRadius*CisternHoleRadius;
+                        cut = dx*dx+dz*dz <= cutRadius*cutRadius;
                     }
                     if (!cut)
                     {
@@ -165,19 +234,18 @@ namespace Ermo
                     }
                     // Subdivide only the cells the hole touches; heights follow the
                     // same two triangles as the coarse mesh, so neighbours stay sealed.
-                    const int steps = 16;
-                    for (int sz = 0; sz < steps; sz++)
-                        for (int sx = 0; sx < steps; sx++)
+                    for (int sz = 0; sz < cutSteps; sz++)
+                        for (int sx = 0; sx < cutSteps; sx++)
                         {
-                            float u0 = sx/(float)steps, u1 = (sx+1)/(float)steps;
-                            float v0 = sz/(float)steps, v1 = (sz+1)/(float)steps;
+                            float u0 = sx/(float)cutSteps, u1 = (sx+1)/(float)cutSteps;
+                            float v0 = sz/(float)cutSteps, v1 = (sz+1)/(float)cutSteps;
                             float cx = Mathf.Lerp(wx0,wx1,(u0+u1)*.5f);
                             float cz = Mathf.Lerp(wz0,wz1,(v0+v1)*.5f);
                             bool inside = false;
                             for (int i = 0; i < cisterns.Count && !inside; i++)
                             {
                                 float dx = cx-cisterns[i].x, dz = cz-cisterns[i].z;
-                                inside = dx*dx+dz*dz < CisternHoleRadius*CisternHoleRadius;
+                                inside = dx*dx+dz*dz < cutRadius*cutRadius;
                             }
                             if (inside) continue;
                             AddTerrainSubQuad(vertices,normals,colors,uv,triangles,
@@ -255,9 +323,70 @@ namespace Ermo
         // body's wall spans these radii at ground level. The terrain hole sits
         // between inner and outer walls, so the shell hides the cut from both
         // sides; the apron covers the sub-cell staircase on the outside.
-        private const float CisternHoleRadius = 2.50f;
-        private const float CisternApronInner = 2.45f;
-        private const float CisternApronOuter = 3.05f;
+        private static float cisternHoleRadius = 2.6f;
+        private static float cisternInnerRadius = 2.4f;
+        private static float cisternApronInner = 2.4f;
+        private static float cisternApronOuter = 3.4f;
+
+        // Measures the authored model once: the hole, collar and flat pad follow
+        // the real shell instead of a stale fixed radius.
+        private static void EnsureCisternMetrics()
+        {
+            if (!cisternModelLoaded)
+            {
+                cisternModel = Resources.Load<GameObject>("Ermo/cisterna");
+                cisternModelLoaded = true;
+                if (cisternModel != null)
+                {
+                    var temp = Object.Instantiate(cisternModel);
+                    float radius = 0f, innerRadius = 0f;
+                    Vector3 center = temp.transform.position;
+                    foreach (var renderer in temp.GetComponentsInChildren<Renderer>(true))
+                    {
+                        Vector3 extents = renderer.bounds.extents;
+                        Vector3 boundsCenter = renderer.bounds.center;
+                        float offset = new Vector2(boundsCenter.x-center.x,boundsCenter.z-center.z).magnitude;
+                        radius = Mathf.Max(radius,offset+Mathf.Max(extents.x,extents.z));
+                        // The water drum sits inside the concrete wall; its
+                        // bounds are the best available measure of the cavity.
+                        if (IsCisternWaterName(renderer.gameObject.name.ToLowerInvariant()))
+                            innerRadius = Mathf.Max(innerRadius,offset+Mathf.Max(extents.x,extents.z));
+                    }
+                    if (Application.isPlaying) Object.Destroy(temp);
+                    else Object.DestroyImmediate(temp);
+                    // The prop instance is scaled to .30 of the authored model.
+                    float outer = radius*.30f;
+                    cisternInnerRadius = innerRadius > .01f
+                        ? innerRadius*.30f
+                        : Mathf.Max(2.2f,outer-.22f);
+                    cisternHoleRadius = Mathf.Max(2.55f,outer+.10f);
+                }
+            }
+            // The cut must reach past the wall so no grass triangle survives
+            // inside the shell, and the collar starts inside the shell so the
+            // cut edge is hidden from both the meadow and the tank.
+            cisternHoleRadius = Mathf.Max(cisternHoleRadius,cisternInnerRadius+.24f);
+            cisternApronInner = Mathf.Clamp(cisternInnerRadius+.02f,2.2f,cisternHoleRadius-.10f);
+            cisternApronOuter = cisternHoleRadius+.25f;
+        }
+
+        // A gentle flat pad around each cistern, applied only to the rendered
+        // terrain mesh. The global sampler stays untouched, so props and saves
+        // remain aligned with the previous layout.
+        private static float CisternPaddedHeight(WorldSampler sampler, List<Vector3> cisterns, float x, float z,
+            float padInner, float padOuter)
+        {
+            float h = sampler.Height(x,z);
+            for (int i = 0; i < cisterns.Count; i++)
+            {
+                float dx = x-cisterns[i].x, dz = z-cisterns[i].z;
+                float distance = Mathf.Sqrt(dx*dx+dz*dz);
+                if (distance >= padOuter) continue;
+                float blend = 1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(padInner,padOuter,distance));
+                h = Mathf.Lerp(h,cisterns[i].y,blend);
+            }
+            return h;
+        }
 
         private static Color TerrainColor(float wx, float wz)
         {
@@ -933,11 +1062,7 @@ namespace Ermo
 
         private static bool TryBuildCistern(Transform root, WorldPalette p, WorldSampler sampler)
         {
-            if (!cisternModelLoaded)
-            {
-                cisternModel = Resources.Load<GameObject>("Ermo/cisterna");
-                cisternModelLoaded = true;
-            }
+            EnsureCisternMetrics();
             if (cisternModel == null) return false;
 
             var instance = Object.Instantiate(cisternModel, root, false);
@@ -977,8 +1102,11 @@ namespace Ermo
                 var renderer = filter.GetComponent<Renderer>();
                 if (renderer == null) continue;
                 renderer.sharedMaterial = Inside(filter.transform,content)
-                    ? (special ? p.cisternSpecialWater : p.cisternWater)
+                    ? (special ? p.cisternPoolWater : p.cisternWater)
                     : Inside(filter.transform,lid) ? p.cisternMetal : p.concreteWhite;
+                // The cistern is buried and its real shadow kept reading as a
+                // stray cone on the meadow; the collar carries the grounding.
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
             // Everything is solid except the water surface. The body leaves the
             // hatch open, so the closed lid needs its own collider.
@@ -991,6 +1119,7 @@ namespace Ermo
             }
 
             var lidRenderer = lid.GetComponent<Renderer>() ?? lid.GetComponentInChildren<Renderer>();
+            var bodyRenderer = body.GetComponent<Renderer>() ?? body.GetComponentInChildren<Renderer>();
             Vector3 opening = lidRenderer.bounds.center;
             bool wet = content != null;
             float waterY = 0f, waterBottom = 0f;
@@ -1002,22 +1131,35 @@ namespace Ermo
             }
             else wet = false;
 
-            // The dark chamber reuses the same room-lighting terms as the houses.
-            // Only the shell is cloned; the lid and water stay as authored.
+            // Same darkness system used by the houses, but the room is the
+            // round inner cavity. The outer concrete stays in daylight and the
+            // raw terrain cut is never seen through the shell.
             var interior = root.gameObject.AddComponent<CisternInteriorLighting>();
-            interior.Initialize(p.concreteWhite,InteriorBounds(root,body));
+            Bounds bodyLocal = LocalBounds(root,bodyRenderer);
+            Bounds waterLocal = waterRenderer != null ? LocalBounds(root,waterRenderer) : bodyLocal;
+            float shellRadius = Mathf.Min(bodyLocal.extents.x,bodyLocal.extents.z);
+            float waterRadius = waterRenderer != null ? MaxVertexRadius(root,waterRenderer.transform) : 0f;
+            Vector3 roomCenter = new Vector3(waterLocal.center.x,bodyLocal.center.y,waterLocal.center.z);
+            // The water disc is the widest solid part of the cavity, so its radius
+            // plus the inner-wall clearance keeps the whole inner wall in shade
+            // while the outer shell stays outside the room.
+            float innerRadius = waterRadius > .1f
+                ? Mathf.Clamp(waterRadius+.08f,shellRadius-.30f,shellRadius-.04f)
+                : shellRadius*.94f;
+            float rimY = CisternRimHeight(root,body,bodyLocal);
+            interior.Initialize(p.concreteWhite,bodyLocal,roomCenter,innerRadius,rimY);
 
             if (special)
             {
-                if (wet && waterRenderer != null) BuildCisternMosaic(root,waterRenderer.bounds,p.cisternMosaic);
-                BuildCisternMirage(root,p.cisternMirage);
-                BuildCisternLeak(root,lidRenderer.bounds,p.cisternLeak);
+                // The pool shader uses the Balneário's fog horizon; keep it far
+                // away so the small reservoir is not washed out by the global.
+                Shader.SetGlobalVector("_BalnearioHorizon",new Vector4(90f,180f,0,0));
+                if (wet && waterRenderer != null) BuildCisternMosaic(root,waterRenderer.bounds,p.cisternTiles);
             }
 
-            // The terrain opens a hole of CisternHoleRadius under every cistern;
-            // this apron closes the visible seam between that hole and the shell.
-            BuildCisternApron(root.parent,root.position,sampler,p.concreteWhite);
-            if (special) BuildCisternShadow(root.parent,root.position,sampler,p.cisternShadow);
+            // The terrain opens a hole under every cistern; this concrete collar
+            // closes the seam and has real inner/outer sides, not a floating ring.
+            BuildCisternCollar(root.parent,root.position,p.cisternCollar);
 
             var access = root.gameObject.AddComponent<CisternAccess>();
             access.Bind(lid,opening,wet,waterY,waterBottom,special,p.Settings,root);
@@ -1026,20 +1168,22 @@ namespace Ermo
 
         // The passage is rare and never close to the spawn: the player must
         // leave the familiar fields before the world can tear open.
-        private static bool IsSpecialCistern(Transform root, WorldSettings settings)
+        public static bool IsSpecialCistern(string id, Vector3 position, WorldSettings settings)
         {
             float minimum = settings != null ? settings.specialCisternDistance : 260f;
             float chance = settings != null ? settings.specialCisternChance : .2f;
-            Vector2 point = new Vector2(root.position.x,root.position.z);
+            Vector2 point = new Vector2(position.x,position.z);
             if (point.magnitude < minimum) return false;
-            uint roll = WorldHash.Of(root.name+":cisterna-especial") % 1000u;
+            uint roll = WorldHash.Of(id+":cisterna-especial") % 1000u;
             return roll < (uint)Mathf.RoundToInt(Mathf.Clamp01(chance)*1000f);
         }
 
-        private static Bounds InteriorBounds(Transform root, Transform body)
+        private static bool IsSpecialCistern(Transform root, WorldSettings settings)
+            => IsSpecialCistern(root.name,root.position,settings);
+
+        private static Bounds LocalBounds(Transform root, Renderer renderer)
         {
-            var renderer = body.GetComponent<Renderer>() ?? body.GetComponentInChildren<Renderer>();
-            if (renderer == null) return new Bounds(Vector3.zero,Vector3.one*2);
+            if (renderer == null) return new Bounds(Vector3.zero,Vector3.one*.5f);
             Bounds source = renderer.localBounds;
             Matrix4x4 matrix = root.worldToLocalMatrix*renderer.transform.localToWorldMatrix;
             Bounds result = new Bounds(matrix.MultiplyPoint3x4(source.center),Vector3.zero);
@@ -1050,6 +1194,54 @@ namespace Ermo
                 result.Encapsulate(matrix.MultiplyPoint3x4(corner));
             }
             return result;
+        }
+
+        // Radius of the widest authored vertex, independent of the renderer AABB
+        // (rotating a flat water disc inflates the world bounds by up to 40%).
+        private static float MaxVertexRadius(Transform root, Transform node)
+        {
+            MeshFilter filter = node.GetComponent<MeshFilter>();
+            if (filter == null) filter = node.GetComponentInChildren<MeshFilter>();
+            if (filter == null || filter.sharedMesh == null) return 0f;
+            Matrix4x4 matrix = root.worldToLocalMatrix*filter.transform.localToWorldMatrix;
+            float radius = 0f;
+            foreach (var vertex in filter.sharedMesh.vertices)
+            {
+                Vector3 local = matrix.MultiplyPoint3x4(vertex);
+                radius = Mathf.Max(radius,new Vector2(local.x,local.z).magnitude);
+            }
+            return radius;
+        }
+
+        // Height where the outer wall meets the dome. Above it the outer shell
+        // faces up and must stay in daylight; the inner dome faces down and is
+        // still treated as the dark interior.
+        private static float CisternRimHeight(Transform root, Transform body, Bounds bodyLocal)
+        {
+            MeshFilter filter = body.GetComponent<MeshFilter>();
+            if (filter == null) filter = body.GetComponentInChildren<MeshFilter>();
+            if (filter == null || filter.sharedMesh == null)
+                return Mathf.Lerp(bodyLocal.min.y,bodyLocal.max.y,.56f);
+            var vertices = filter.sharedMesh.vertices;
+            var local = new Vector3[vertices.Length];
+            var radii = new float[vertices.Length];
+            Matrix4x4 matrix = root.worldToLocalMatrix*filter.transform.localToWorldMatrix;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                local[i] = matrix.MultiplyPoint3x4(vertices[i]);
+                radii[i] = new Vector2(local[i].x,local[i].z).magnitude;
+            }
+            // The authored body has a couple of isolated handles/lugs beyond the
+            // shell, so the absolute maximum would report the wrong rim. Use the
+            // 99th percentile of the vertex radii as the real shell radius.
+            System.Array.Sort(radii);
+            int shellIndex = Mathf.Clamp(Mathf.FloorToInt(radii.Length*.99f),0,radii.Length-1);
+            float maxRadius = radii[shellIndex];
+            float rim = bodyLocal.min.y, threshold = maxRadius*.97f;
+            for (int i = 0; i < local.Length; i++)
+                if (new Vector2(local[i].x,local[i].z).magnitude >= threshold)
+                    rim = Mathf.Max(rim,local[i].y);
+            return Mathf.Min(rim,bodyLocal.max.y);
         }
 
         // A mosaic disc just above the water's bottom: the Balneário showing
@@ -1081,122 +1273,6 @@ namespace Ermo
             MeshObject("Cistern mosaic floor",root,mesh,material,false);
         }
 
-        // A thin shell of refracted air around the passage. The shader samples
-        // the opaque scene, so the meadow visibly ripples around the concrete.
-        private static void BuildCisternMirage(Transform root, Material material)
-        {
-            const int segments = 48;
-            float radius = 2.15f;
-            float bottom = -.25f, top = 1.75f;
-            var vertices = new Vector3[(segments+1)*2];
-            var normals = new Vector3[vertices.Length];
-            var uv = new Vector2[vertices.Length];
-            var triangles = new int[segments*6];
-            for (int i = 0; i <= segments; i++)
-            {
-                float angle = i*Mathf.PI*2/segments;
-                float cos = Mathf.Cos(angle), sin = Mathf.Sin(angle);
-                for (int ring = 0; ring < 2; ring++)
-                {
-                    int index = i*2+ring;
-                    float y = ring == 0 ? bottom : top;
-                    vertices[index] = new Vector3(cos*radius,y,sin*radius);
-                    normals[index] = new Vector3(-cos,0,-sin);
-                    uv[index] = new Vector2(i/(float)segments,ring);
-                }
-                if (i == segments) continue;
-                int i0 = i*2, i1 = i0+1, i2 = i0+2, i3 = i0+3;
-                triangles[i*6] = i0; triangles[i*6+1] = i2; triangles[i*6+2] = i1;
-                triangles[i*6+3] = i1; triangles[i*6+4] = i2; triangles[i*6+5] = i3;
-            }
-            var mesh = new Mesh { name = "Cistern mirage", vertices = vertices, normals = normals,
-                uv = uv, triangles = triangles };
-            mesh.RecalculateBounds();
-            MeshObject("Cistern mirage",root,mesh,material,false);
-        }
-
-        // A thin glowing frame at the hatch seam, even while the lid is shut.
-        private static void BuildCisternLeak(Transform root, Bounds lidWorld, Material material)
-        {
-            Vector3 min = new Vector3(float.PositiveInfinity,float.PositiveInfinity,float.PositiveInfinity);
-            Vector3 max = new Vector3(float.NegativeInfinity,float.NegativeInfinity,float.NegativeInfinity);
-            for (int i = 0; i < 8; i++)
-            {
-                Vector3 corner = lidWorld.center+Vector3.Scale(lidWorld.extents,
-                    new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1));
-                Vector3 local = root.InverseTransformPoint(corner);
-                min = Vector3.Min(min,local); max = Vector3.Max(max,local);
-            }
-            float y = min.y-.006f;
-            const float border = .075f;
-            var vertices = new Vector3[16];
-            var uv = new Vector2[16];
-            var triangles = new int[24];
-            // Four thin strips around the rectangle, slightly outside the lid.
-            Vector2[] corners =
-            {
-                new Vector2(min.x-border,min.z-border), new Vector2(max.x+border,min.z-border),
-                new Vector2(max.x+border,max.z+border), new Vector2(min.x-border,max.z+border)
-            };
-            for (int side = 0; side < 4; side++)
-            {
-                Vector2 a = corners[side], b = corners[(side+1)%4];
-                Vector2 inward = side == 0 ? Vector2.up : side == 1 ? Vector2.left :
-                    side == 2 ? Vector2.down : Vector2.right;
-                Vector2 a2 = a+inward*border, b2 = b+inward*border;
-                int i0 = side*4;
-                vertices[i0] = new Vector3(a.x,y,a.y); vertices[i0+1] = new Vector3(b.x,y,b.y);
-                vertices[i0+2] = new Vector3(a2.x,y,a2.y); vertices[i0+3] = new Vector3(b2.x,y,b2.y);
-                uv[i0] = new Vector2(0,0); uv[i0+1] = new Vector2(1,0);
-                uv[i0+2] = new Vector2(0,1); uv[i0+3] = new Vector2(1,1);
-                int t = side*6;
-                triangles[t] = i0; triangles[t+1] = i0+2; triangles[t+2] = i0+1;
-                triangles[t+3] = i0+1; triangles[t+4] = i0+2; triangles[t+5] = i0+3;
-            }
-            var mesh = new Mesh { name = "Cistern blue leak", vertices = vertices, uv = uv, triangles = triangles };
-            mesh.RecalculateBounds();
-            MeshObject("Cistern blue leak",root,mesh,material,false);
-        }
-
-        // A soft shadow pointing away from the sun: the cistern is casting the
-        // shadow of a place that is not here.
-        private static void BuildCisternShadow(Transform parent, Vector3 center, WorldSampler sampler, Material material)
-        {
-            if (parent == null) return;
-            const int across = 6, along = 16;
-            float halfWidth = 1.05f, start = 2.7f, length = 4.6f;
-            Vector3 origin = parent.position;
-            var vertices = new Vector3[(across+1)*(along+1)];
-            var normals = new Vector3[vertices.Length];
-            var uv = new Vector2[vertices.Length];
-            var triangles = new int[across*along*6];
-            for (int i = 0; i <= along; i++)
-            {
-                float t = i/(float)along;
-                float x = center.x+start+t*length;
-                for (int j = 0; j <= across; j++)
-                {
-                    float w = (j/(float)across-.5f)*2*halfWidth;
-                    float z = center.z+w;
-                    int index = i*(across+1)+j;
-                    vertices[index] = new Vector3(x-origin.x,sampler.MeshHeight(x,z)+.045f,z-origin.z);
-                    normals[index] = Vector3.up;
-                    uv[index] = new Vector2(j/(float)across,t);
-                }
-            }
-            for (int i = 0; i < along; i++)
-                for (int j = 0; j < across; j++)
-                {
-                    int i0 = i*(across+1)+j, i1 = i0+1, i2 = i0+across+1, i3 = i2+1;
-                    int index = (i*across+j)*6;
-                    triangles[index] = i0; triangles[index+1] = i2; triangles[index+2] = i1;
-                    triangles[index+3] = i1; triangles[index+4] = i2; triangles[index+5] = i3;
-                }
-            var mesh = new Mesh { name = "Cistern impossible shadow", vertices = vertices, normals = normals,
-                uv = uv, triangles = triangles };
-            MeshObject("Cistern impossible shadow",parent,mesh,material,false);
-        }
-
         private static bool Inside(Transform node, Transform root) =>
             root != null && (node == root || node.IsChildOf(root));
 
@@ -1204,36 +1280,59 @@ namespace Ermo
             lowerName.Contains("agua") || lowerName.Contains("água") || lowerName.Contains("water")
             || lowerName.Contains("piscina") || lowerName.Contains("pool");
 
-        private static void BuildCisternApron(Transform parent, Vector3 center, WorldSampler sampler, Material material)
+        // A solid concrete collar around the hole: flat top plus outer and inner
+        // side walls. The inner wall descends beside the shell and hides the raw
+        // terrain cut, so the old floating ring is gone.
+        private static void BuildCisternCollar(Transform parent, Vector3 center, Material material)
         {
             if (parent == null) return;
-            const int segments = 40;
+            const int segments = 48;
             Vector3 origin = parent.position;
-            var vertices = new Vector3[(segments+1)*2];
+            int stride = (segments+1);
+            // Rings: 0 outer top, 1 inner top, 2 inner bottom, 3 outer bottom.
+            var vertices = new Vector3[stride*4];
             var normals = new Vector3[vertices.Length];
             var uv = new Vector2[vertices.Length];
-            var triangles = new int[segments*6];
+            var triangles = new int[segments*24];
+            float topY = center.y+.015f;
+            float outerTopY = topY, innerTopY = topY;
+            float outerBottomY = center.y-.45f;
+            float innerBottomY = center.y-.75f;
             for (int i = 0; i <= segments; i++)
             {
                 float angle = i*Mathf.PI*2/segments;
                 float cos = Mathf.Cos(angle), sin = Mathf.Sin(angle);
-                for (int ring = 0; ring < 2; ring++)
+                for (int ring = 0; ring < 4; ring++)
                 {
-                    float radius = ring == 0 ? CisternApronInner : CisternApronOuter;
-                    float x = center.x+cos*radius, z = center.z+sin*radius;
-                    int index = i*2+ring;
-                    vertices[index] = new Vector3(x-origin.x,sampler.Height(x,z)+.03f,z-origin.z);
-                    normals[index] = Vector3.up;
-                    uv[index] = new Vector2(cos*radius,sin*radius)*.25f;
+                    float radius = ring == 0 || ring == 3 ? cisternApronOuter : cisternApronInner;
+                    float y = ring == 0 ? outerTopY : ring == 1 ? innerTopY : ring == 2 ? innerBottomY : outerBottomY;
+                    int index = i*4+ring;
+                    vertices[index] = new Vector3(center.x+cos*radius-origin.x,y,center.z+sin*radius-origin.z);
+                    normals[index] = ring <= 1 ? Vector3.up : ring == 3 ? new Vector3(cos,0,sin) : new Vector3(-cos,0,-sin);
+                    uv[index] = new Vector2(i/(float)segments,ring);
                 }
                 if (i == segments) continue;
-                int a0 = i*2, b0 = a0+1, a1 = a0+2, b1 = a0+3, t = i*6;
-                triangles[t] = a0; triangles[t+1] = a1; triangles[t+2] = b0;
-                triangles[t+3] = b0; triangles[t+4] = a1; triangles[t+5] = b1;
+                int o0 = i*4, i0t = o0+1, i0b = o0+2, o0b = o0+3;
+                int o1 = o0+4, i1t = o1+1, i1b = o1+2, o1b = o1+3;
+                int t = i*24;
+                // Top annulus.
+                triangles[t] = o0; triangles[t+1] = i0t; triangles[t+2] = o1;
+                triangles[t+3] = i0t; triangles[t+4] = i1t; triangles[t+5] = o1;
+                // Inner wall (visible from the hole).
+                triangles[t+6] = i0t; triangles[t+7] = i0b; triangles[t+8] = i1t;
+                triangles[t+9] = i0b; triangles[t+10] = i1b; triangles[t+11] = i1t;
+                // Outer wall (visible from the meadow).
+                triangles[t+12] = o0; triangles[t+13] = o1; triangles[t+14] = o0b;
+                triangles[t+15] = o1; triangles[t+16] = o1b; triangles[t+17] = o0b;
+                // Outer-to-inner bottom closes the collar volume.
+                triangles[t+18] = i0b; triangles[t+19] = o0b; triangles[t+20] = i1b;
+                triangles[t+21] = o0b; triangles[t+22] = o1b; triangles[t+23] = i1b;
             }
-            var mesh = new Mesh { name = "Cistern apron", vertices = vertices, normals = normals, uv = uv, triangles = triangles };
+            var mesh = new Mesh { name = "Cistern collar", vertices = vertices, normals = normals, uv = uv, triangles = triangles };
             mesh.RecalculateBounds();
-            MeshObject("Cistern apron", parent, mesh, material, true);
+            var collar = MeshObject("Cistern collar",parent,mesh,material,true);
+            var renderer = collar.GetComponent<MeshRenderer>();
+            if (renderer != null) renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         private static void Tower(Transform root, WorldPalette p)
@@ -1352,12 +1451,13 @@ namespace Ermo
             }
             return go.transform;
         }
-        private static void MeshObject(string name, Transform parent, Mesh mesh, Material material, bool collision)
+        private static GameObject MeshObject(string name, Transform parent, Mesh mesh, Material material, bool collision)
         {
             var go = new GameObject(name); go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = material;
             if (collision) go.AddComponent<MeshCollider>().sharedMesh = mesh;
+            return go;
         }
     }
 

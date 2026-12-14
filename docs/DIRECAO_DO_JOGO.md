@@ -242,7 +242,7 @@ O jogo abre **na estação real**, de dia, normal, com gente, catraca, guichês,
 - **Entrada:** acorda deitado na grama, tira os fones. O som volta. O primeiro olhar é o céu/sítio.
 - **Identidade:** o primeiro sonho; natureza, casas, estrada de terra, cisternas de concreto, sol baixo. Mais saturado que a rodovia real do prólogo.
 - **Objetivo:** explorar e encontrar uma cisterna; abrir a tampa e descer pela água.
-- **Saída verdadeira:** a água da cisterna é a mesma água da piscina do Balneário. O concreto vira azulejo de piscina e a profundidade deixa de obedecer ao reservatório; o fundo iluminado é o céu do balneário.
+- **Saída verdadeira:** a água no fundo da cisterna é a mesma água da piscina do Balneário. Ao descer pela abertura, o concreto dá lugar aos azulejos de piscina e à luz do parque aquático.
 - **Saídas falsas:** portas de casas que abrem para o mesmo campo (opcional; se for barato). O jogador aprende que nem toda porta leva a outro lugar.
 - **Resíduo carregado para o Balneário:** molhado, cloro, uma folha do sítio boiando.
 - **Observador/reflexo:** uma silhueta no fim da estrada/entre as casas; desaparece quando olhada de frente; aparece em reflexo de janela/poça.
@@ -335,7 +335,7 @@ O jogo abre **na estação real**, de dia, normal, com gente, catraca, guichês,
 | Transição | O que atravessa | A virada | Resíduo |
 |---|---|---|---|
 | **Prólogo → Sítios** | janela, estrada, teto, queda, fones | a estrada repete; o teto some; os Sítios aparecem de cabeça para baixo; a queda; o preto; acorda na grama | fones no ouvido até levantar; passagem; mochila |
-| **Sítios → Balneário** | água da cisterna | o concreto vira azulejo de piscina; a profundidade passa do possível; o fundo traz água azul e o céu do balneário | molhado, cloro, folha |
+| **Sítios → Balneário** | água da cisterna | o concreto vira azulejo de piscina; o fundo real dá lugar à piscina iluminada do balneário | molhado, cloro, folha |
 | **Balneário → Atacarejo** | tobogã fechado, água, vidro | tobogã longo no vazio → vórtice → vidro do freezer → slow motion → prompt → água cai no piso → ala de frios | encharcado, frio, hálito, azulejo, zumbido |
 | **Atacarejo → Escola** | porta dos funcionários, vapor frio | vapor vira ar-condicionado; ganchos de carne viram cabides; azulejo branco e fluorescente são os mesmos; a placa vira “sala dos professores” | frio, etiqueta, zumbido |
 | **Escola → Shopping** | sino, fluorescente | corredor da escola abre no corredor do shopping; fluorescente vira neon; “última chamada” vira o anúncio de fechamento de 1985; piso vira mármore | pó de giz, sino no ouvido |

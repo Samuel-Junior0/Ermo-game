@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 namespace Ermo
 {
     // All meshes/textures are owned by the destination and released when its seed changes.
-    public sealed class BalnearioGeometry
+    public sealed partial class BalnearioGeometry
     {
         private readonly Transform root;
         private readonly BalnearioLayout layout;
@@ -17,6 +17,9 @@ namespace Ermo
         private readonly AudioClip cascadeClip;
         private readonly GameObject poolLadderModel;
         private readonly List<Vector2> radioPositions = new List<Vector2>();
+        // The special tower casts no shadow: a patch of sunlight on the pool
+        // where the tower should darken it is the quiet wrongness that marks it.
+        private readonly List<Transform> shadowless = new List<Transform>();
         private const float RadioMinDistance = 20f;
         private const float PoolLadderScale = .22f;
         // Push the visual ladder toward the coping so its treads hug the wall.
@@ -556,105 +559,9 @@ namespace Ermo
         }
         private void BuildSlides()
         {
-            var runout = layout.pools[layout.slidePool];
-            var tower = Group("Slide tower / accessible switchback stairs",At(layout.tower,BalnearioLayout.LowerDeck));
-            foreach (float x in new[] { -4.65f,4.65f }) foreach (float z in new[] { -4.65f,4.65f })
-                Pole("Tower steel column",tower,new Vector3(x,0,z),new Vector3(x,10,z),.14f,metal,true);
-            Box("Slide launch platform",tower,new Vector3(0,9.9f,0),new Vector3(8,.2f,8),metal);
-            // Two solid switchback flights: deep treads, closed risers, continuous
-            // side stringers and ground posts so nothing floats in the air.
-            for (int flight = 0; flight < 2; flight++)
-            {
-                float x = flight == 0 ? 5f : 7.9f;
-                float baseY = flight == 0 ? 0f : 5f;
-                for (int i = 0; i < 25; i++)
-                {
-                    float z = flight == 0 ? -3.6f+i*.32f : 3.6f-i*.32f;
-                    float top = baseY+(i+1)*.2f;
-                    Box("Anti-slip steel stair tread",tower,new Vector3(x,top-.06f,z),new Vector3(2.4f,.12f,.38f),metal);
-                    Box("Stair riser",tower,new Vector3(x,top-.195f,z+(flight == 0 ? -.15f : .15f)),new Vector3(2.3f,.16f,.06f),metal);
-                    Box("Yellow stair nosing",tower,new Vector3(x,top-.012f,z+(flight == 0 ? .15f : -.15f)),new Vector3(2.32f,.028f,.055f),yellow);
-                }
-                float zStart = flight == 0 ? -3.6f : 3.6f, zEnd = flight == 0 ? 4.08f : -4.08f;
-                foreach (float side in new[] { -1.14f,1.14f })
-                {
-                    Vector3 a = new Vector3(x+side,baseY+.03f,zStart), b = new Vector3(x+side,baseY+4.88f,zEnd);
-                    Pole("Continuous stair stringer",tower,a,b,.095f,metal,true);
-                    Pole("Continuous stair handrail",tower,a+Vector3.up*1.08f,b+Vector3.up*1.08f,.055f,metal);
-                    Pole("Stair lower guard rail",tower,a+Vector3.up*.50f,b+Vector3.up*.50f,.035f,metal);
-                    for (int post = 0; post <= 6; post++)
-                    {
-                        float t = post/6f;
-                        Vector3 foot = Vector3.Lerp(a,b,t);
-                        Pole("Stair baluster",tower,foot,foot+Vector3.up*1.10f,.035f,metal);
-                        if (post > 0 && post < 6 && foot.y > .35f)
-                            Pole("Stair support post",tower,new Vector3(foot.x,.0f,foot.z),new Vector3(foot.x,foot.y-.16f,foot.z),.06f,metal,true);
-                    }
-                }
-            }
-            Box("Middle stair landing",tower,new Vector3(6.45f,4.9f,4.32f),new Vector3(5.5f,.2f,1.4f),metal);
-            Box("Upper stair landing",tower,new Vector3(3f,9.9f,-4.08f),new Vector3(12.2f,.2f,1.3f),metal);
-            foreach (float x in new[] { 3.8f,9.1f }) foreach (float z in new[] { 3.9f,4.7f })
-                Pole("Landing support column",tower,new Vector3(x,0,z),new Vector3(x,4.78f,z),.09f,metal,true);
-            foreach (float x in new[] { 6.76f,9.04f })
-                Pole("Upper landing support",tower,new Vector3(x,0,-4.08f),new Vector3(x,9.78f,-4.08f),.10f,metal,true);
-            Fence(At(layout.tower+new Vector2(-4,4),10.22f),At(layout.tower+new Vector2(4,4),10.22f));
-            // Closed orange spiral plus an open turquoise flume, both ending inside a real pool.
-            var lanes = new List<List<Vector3>>();
-            for (int lane = 0; lane < 2; lane++)
-            {
-                var path = new List<Vector3>();
-                for (int i = 0; i <= 96; i++)
-                {
-                    float u = i/96f;
-                    Vector3 p;
-                    if (lane == 0 && u < .7f)
-                    {
-                        float a = u/.7f*Mathf.PI*2;
-                        p = new Vector3(layout.tower.x-6+6*Mathf.Cos(a),11.45f-u*10,layout.tower.y-4-6*Mathf.Sin(a));
-                    }
-                    else if (lane == 0)
-                    {
-                        float s = (u-.7f)/.3f;
-                        p = Vector3.Lerp(At(layout.tower+new Vector2(0,-4),4.45f),At(runout.center+new Vector2(6,2),1.3f),s);
-                    }
-                    else
-                    {
-                        p = Vector3.Lerp(At(layout.tower+new Vector2(3,-4),11.45f),At(runout.center+new Vector2(1.5f,3),1.3f),u);
-                        p.x += 2*Mathf.Sin(u*Mathf.PI*2);
-                    }
-                    path.Add(p);
-                }
-                Flume(path,lane == 0 ? orange : blue,lane == 0);
-                lanes.Add(path);
-                root.gameObject.AddComponent<WaterSlideRide>().Initialize(path,runout.Surface,runout.Floor,lane == 0,FlowClip());
-                BuildSlideWater(path,runout.Surface);
-            }
-            foreach (var path in lanes)
-            {
-                for (int i = 8; i < path.Count-8; i += 12)
-                {
-                    Vector3 p = path[i]; float bottom = BalnearioLayout.DeckAt(new Vector2(p.x,p.z));
-                    bool inPool = false;
-                    foreach (var pool in layout.pools) if (pool.Contains(new Vector2(p.x,p.z))) inPool = true;
-                    if (!inPool)
-                    {
-                        Vector3 right = Vector3.Cross(Vector3.up,path[i+1]-path[i-1]).normalized;
-                        foreach (float side in new[] { -1f,1f })
-                        {
-                            Vector3 top = p+right*side*1.65f-Vector3.up*1.45f;
-                            bool clear = top.y > bottom+.3f;
-                            foreach (var other in lanes) foreach (Vector3 q in other)
-                                if (new Vector2(q.x-top.x,q.z-top.z).sqrMagnitude < 2.5f && q.y-1.4f < top.y && q.y+1.4f > bottom) clear = false;
-                            if (!clear) continue;
-                            Pole("Outboard flume column",root,new Vector3(top.x,bottom,top.z),top,.12f,metal,true);
-                            Pole("Under-flume bracket",root,top,p-Vector3.up*1.45f,.08f,metal);
-                            Box("Support footing",root,new Vector3(top.x,bottom+.08f,top.z),new Vector3(.9f,.16f,.9f),coping);
-                        }
-                    }
-                }
-            }
+            BuildTobogaSet();
         }
+
         private void BuildWaterPlay()
         {
             if (layout.playground && layout.pools.Count > 0) BuildPlayground(layout.pools[0]);
@@ -715,12 +622,14 @@ namespace Ermo
             }
             FlowAudio("Waterfall cascade",root,At(edge+Vector2.left*.2f,leisure.deck+1.2f),.30f,3f,40f);
         }
-        private void BuildSlideWater(List<Vector3> path, float surface)
+        private void BuildSlideWater(List<Vector3> path, float surface, bool upward = false)
         {
-            if (!sharedMaterials.TryGetValue("Flowing slide water",out var flow))
+            string key = upward ? "Flowing slide water (wrong way)" : "Flowing slide water";
+            if (!sharedMaterials.TryGetValue(key,out var flow))
             {
                 flow = new Material(Resources.Load<Shader>("Ermo/Water/SlideWater"));
-                sharedMaterials.Add("Flowing slide water",flow); materialResources.Add(flow);
+                flow.SetFloat("_FlowDirection",upward ? -1f : 1f);
+                sharedMaterials.Add(key,flow); materialResources.Add(flow);
             }
             var v = new List<Vector3>(); var t = new List<int>(); var uv = new List<Vector2>();
             float length = 0;
@@ -793,15 +702,20 @@ namespace Ermo
             flowSound = AudioClip.Create("Continuous flume rush and splash",samples.Length,1,rate,false);
             flowSound.SetData(samples,0); owned.Add(flowSound); return flowSound;
         }
-        private void Flume(List<Vector3> path, Material mat, bool tube)
+        private GameObject Flume(List<Vector3> path, Material mat, bool tube, float openAt = 1f, Transform parent = null)
         {
+            parent = parent != null ? parent : root;
             var v = new List<Vector3>(); var t = new List<int>();
             const int sides = 16;
             for (int i = 0; i < path.Count; i++)
             {
                 Vector3 forward = path[Mathf.Min(i+1,path.Count-1)]-path[Mathf.Max(i-1,0)];
                 Vector3 right = Vector3.Cross(Vector3.up,forward).normalized;
-                float arc = tube ? Mathf.Lerp(Mathf.PI*2,Mathf.PI,Mathf.SmoothStep(0,1,Mathf.InverseLerp(60,76,i))) : Mathf.PI;
+                float u = path.Count > 1 ? i/(float)(path.Count-1) : 1f;
+                float open = tube
+                    ? (openAt >= .999f ? 0f : Mathf.SmoothStep(0,1,Mathf.InverseLerp(openAt,Mathf.Min(1f,openAt+.16f),u)))
+                    : 1f;
+                float arc = Mathf.Lerp(Mathf.PI*2,Mathf.PI,open);
                 for (int j = 0; j <= sides; j++)
                 {
                     float a = j/(float)sides*arc;
@@ -811,31 +725,48 @@ namespace Ermo
                     t.AddRange(new[] { index,index-1,index-sides-2,index,index-sides-2,index-sides-1 });
                 }
             }
-            MeshObject(tube ? "Orange spiral tube / open runout" : "Open turquoise water slide",root,v,t,mat,true);
+            var flume = MeshObject(tube ? "Orange spiral tube / open runout" : "Open turquoise water slide",parent,v,t,mat,true);
             // Structural hoops make the tube read as assembled fibreglass rather than a smooth pipe.
-            if (tube) for (int i = 4; i < 68; i += 5)
+            if (tube) for (int i = 4; i < path.Count-4; i += 5)
             {
+                if (openAt < .999f && i/(float)path.Count > openAt) break;
                 Vector3 forward = (path[i+1]-path[i-1]).normalized, right = Vector3.Cross(Vector3.up,forward).normalized;
                 for (int j = 0; j < 16; j++)
                 {
                     float a = j*Mathf.PI*2/16, b = (j+1)*Mathf.PI*2/16;
-                    Pole("Tube joint hoop",root,path[i]+right*Mathf.Cos(a)*1.14f+Vector3.up*Mathf.Sin(a)*1.14f,
+                    Pole("Tube joint hoop",parent,path[i]+right*Mathf.Cos(a)*1.14f+Vector3.up*Mathf.Sin(a)*1.14f,
                         path[i]+right*Mathf.Cos(b)*1.14f+Vector3.up*Mathf.Sin(b)*1.14f,.025f,red);
                 }
             }
+            return flume;
         }
         private void BatchRenderers()
         {
             // One mesh per material/sector. Discard source renderers, not thousands of disabled copies.
             var batches = new Dictionary<Material,List<CombineInstance>>();
+            // The special tower keeps its own batch so it can cast no shadow
+            // without splitting every ordinary material in the sector.
+            var shadowlessBatches = new Dictionary<Material,List<CombineInstance>>();
             var sources = root.GetComponentsInChildren<MeshFilter>(true);
             foreach (var filter in sources)
             {
                 var renderer = filter.GetComponent<MeshRenderer>();
                 if (renderer == null || filter.sharedMesh == null || !renderer.enabled) continue;
-                Material mat = renderer.sharedMaterial;
-                if (!batches.TryGetValue(mat,out var list)) { list = new List<CombineInstance>(); batches.Add(mat,list); }
-                list.Add(new CombineInstance { mesh = filter.sharedMesh, transform = root.worldToLocalMatrix*filter.transform.localToWorldMatrix });
+                var target = IsShadowless(filter.transform) ? shadowlessBatches : batches;
+                var mesh = filter.sharedMesh;
+                var materials = renderer.sharedMaterials;
+                int submeshes = Mathf.Max(1,mesh.subMeshCount);
+                for (int submesh = 0; submesh < submeshes; submesh++)
+                {
+                    Material mat = submesh < materials.Length ? materials[submesh] : renderer.sharedMaterial;
+                    if (mat == null) continue;
+                    if (!target.TryGetValue(mat,out var list)) { list = new List<CombineInstance>(); target.Add(mat,list); }
+                    list.Add(new CombineInstance
+                    {
+                        mesh = mesh, subMeshIndex = submesh,
+                        transform = root.worldToLocalMatrix*filter.transform.localToWorldMatrix
+                    });
+                }
                 renderer.enabled = false;
             }
             foreach (var pair in batches)
@@ -845,6 +776,17 @@ namespace Ermo
                 var go = new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer)); go.transform.SetParent(root,false);
                 if (pair.Key == water || pair.Key.shader.name == "Ermo/Slide Water") go.layer = 4;
                 go.GetComponent<MeshFilter>().sharedMesh = mesh; go.GetComponent<MeshRenderer>().sharedMaterial = pair.Key;
+            }
+            foreach (var pair in shadowlessBatches)
+            {
+                var mesh = new Mesh { name = "Balneario shadowless batch / "+pair.Key.name, indexFormat = IndexFormat.UInt32 };
+                mesh.CombineMeshes(pair.Value.ToArray(),true,true); owned.Add(mesh);
+                var go = new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer)); go.transform.SetParent(root,false);
+                var renderer = go.GetComponent<MeshRenderer>();
+                renderer.sharedMaterial = pair.Key;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                go.GetComponent<MeshFilter>().sharedMesh = mesh;
             }
             foreach (var filter in sources)
             {

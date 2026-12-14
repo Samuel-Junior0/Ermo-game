@@ -11,6 +11,7 @@ Shader "Ermo/Dream Sky"
             #pragma fragment Frag
             #include "UnityCG.cginc"
             #include "Atmosphere.hlsl"
+            float _ErmoCisternSun;
             struct Varyings { float4 position : SV_POSITION; float3 direction : TEXCOORD0; };
             Varyings Vert(float4 vertex : POSITION)
             {
@@ -24,6 +25,10 @@ Shader "Ermo/Dream Sky"
                 float3 horizon = float3(1.02,.56,.32);
                 float3 middle = float3(.40,.33,.44);
                 float3 zenith = float3(.075,.13,.32);
+                float sunny = saturate(_ErmoCisternSun);
+                horizon = lerp(horizon,float3(1.0,.86,.68),sunny);
+                middle = lerp(middle,float3(.38,.63,.88),sunny);
+                zenith = lerp(zenith,float3(.10,.40,.78),sunny);
                 float3 color = lerp(horizon,middle,smoothstep(0,.34,height));
                 color = lerp(color,zenith,smoothstep(.22,.85,height));
 
@@ -33,15 +38,15 @@ Shader "Ermo/Dream Sky"
                 float sunDot = saturate(dot(ray,sunDirection));
                 float glow = pow(sunDot,5)*.34 + pow(sunDot,48)*.85;
                 float disk = smoothstep(.9992,.99965,sunDot);
-                color += float3(1.05,.55,.24)*glow + float3(1.6,1.18,.78)*disk;
+                color += float3(1.05,.55,.24)*glow*(1+sunny*.55) + float3(1.6,1.18,.78)*disk;
 
                 float2 plane = ray.xz/max(ray.y,.06);
                 float clouds = ErmoNoise(plane*float2(1.2,4.2))*.74 + ErmoNoise(plane*7.5)*.26;
                 float mask = smoothstep(.72,.9,clouds)*smoothstep(.16,.48,height);
                 color = lerp(color,float3(1.0,.72,.52),mask*.5);
 
-                if (_ErmoFogStyle > .5) color = lerp(color,_ErmoHazeColor.rgb*1.02,_ErmoDistanceFog.w);
-                else color = lerp(color,_ErmoHazeColor.rgb,pow(1-saturate(height),10));
+                if (_ErmoFogStyle > .5) color = lerp(color,_ErmoHazeColor.rgb*1.02,_ErmoDistanceFog.w*(1-sunny*.6));
+                else color = lerp(color,_ErmoHazeColor.rgb,pow(1-saturate(height),10)*(1-sunny*.6));
                 return half4(color,1);
             }
             ENDHLSL
