@@ -11,6 +11,7 @@ namespace Ermo
     {
         public const string SitioScene = "Assets/Ermo/Scenes/Sitios.unity";
         public const string PrologoScene = "Assets/Ermo/Scenes/Prologo.unity";
+        public const string MainMenuScene = "Assets/Ermo/Scenes/MainMenu.unity";
 
         [Tooltip("Cena da próxima fase. Precisa estar em File > Build Profiles (Scene List).")]
         public string scenePath = SitioScene;
