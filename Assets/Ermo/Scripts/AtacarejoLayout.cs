@@ -49,7 +49,10 @@ namespace Ermo
             Palete, Caixa, PortaPalete, Ilha, Freezer, Portal, CaixaAtendimento,
             Parede, PortaCamara, PlacaSetor, PlacaCorredor, PortaSaida,
             LuminariaMorta, PlacaSaida, Seta, Placa13, Evaporador,
-            PortaFrigorifico, PortaFundo
+            PortaFrigorifico, PortaFundo,
+            // Ordinary store lighting, outside the route. Variant 0 = lit,
+            // 1 = sick starter, 2 = tube lit but the ballast is dead.
+            LuminariaAcesa
         }
 
         public readonly struct Item
@@ -66,12 +69,17 @@ namespace Ermo
 
         public Vector2Int Sector { get; }
         public int Theme { get; }
+        // Most of the store still has power. A few whole sectors are dark:
+        // dead tubes, no working fixtures, only what the fog and the emergency
+        // lighting leave behind. The route itself stays lit.
+        public bool Powered { get; }
         public List<Item> Items { get; } = new List<Item>();
 
         public AtacarejoLayout(string seed, Vector2Int sector)
         {
             Sector = sector;
             Theme = (int)(WorldHash.Of(seed + "/atacarejo/" + sector.x + "/" + sector.y) % 4u);
+            Powered = PowerOn(seed, sector);
             AddShell();
             AddAisles(seed);
             AddRacks(seed);
@@ -87,6 +95,17 @@ namespace Ermo
         {
             float nearest = 32f * Mathf.Round(worldZ / 32f);
             return Mathf.Abs(worldZ - nearest) <= CrossHalf;
+        }
+
+        // A dark sector is not an event; it is just part of the grid that never
+        // got its power back. The vestibule, the exit row and the cold route
+        // are always powered so the player can still read the way out.
+        static bool PowerOn(string seed, Vector2Int sector)
+        {
+            if (sector == Vector2Int.zero || sector == ColdSector || sector == ExitSector) return true;
+            uint hash = WorldHash.Of(seed + "/energia/" + sector.x + "/" + sector.y);
+            if (hash % 9u == 0u) return false;
+            return (sector.x * 5 + sector.y * 3) % 7 != 0;
         }
 
         public static Vector2Int SectorOf(float x, float z) => new Vector2Int(
@@ -248,8 +267,11 @@ namespace Ermo
             return false;
         }
 
-        // One fixture over every aisle every 8 m. Lit only on the path to the
-        // exit and on the cold route. Everything else is a dead tube.
+        // One fixture over every aisle every 8 m. The route to the exit and
+        // the cold route are always on; every other aisle follows the sector's
+        // power state, except the cross aisle to the cold room, which stays
+        // dark so the blue lamps read as a line. Unpowered sectors keep only
+        // dead tubes.
         void AddLamps(string seed)
         {
             float minX = Sector.x * SectorSize - Half - 1f, maxX = Sector.x * SectorSize + Half + 1f;
@@ -271,9 +293,24 @@ namespace Ermo
                     Add(Kind.Luminaria, x, 5.5f, z, 90f, (int)(sick ? Lamp.Sick : Lamp.Path));
                 }
                 else if (OnColdRoute(x, z)) Add(Kind.Luminaria, x, 5.5f, z, 90f, (int)Lamp.Cold);
+                else if (Powered && !(Mathf.Abs(z - ColdRouteZ) < .01f && x > PathX + 4f))
+                {
+                    // The ordinary ceiling grid. Not every tube gets a real
+                    // light: the emissive tube plus the fill light carry the
+                    // aisle, and only one fixture in three casts a pool. That
+                    // keeps the lit store affordable while whole sectors stay
+                    // dark. The cross aisle to the cold room keeps its dead
+                    // tubes, so the blue lamps still read as a line.
+                    int iz = Mathf.RoundToInt(z / 8f);
+                    bool casts = Mathf.Abs(n + iz) % 3 == 0;
+                    uint pick = hash >> 3;
+                    int variant = !casts ? 2 : pick % 9u == 0u ? 1 : 0;
+                    Add(Kind.LuminariaAcesa, x, 5.5f, z, 90f, variant);
+                }
                 else
                 {
-                    // Rarely a dead aisle still twitches, far from the routes.
+                    // Power never came back to this sector. Rarely a dead
+                    // tube still twitches, far from the routes.
                     bool faint = Mathf.Abs(x - PathX) >= 16f && Mathf.Abs(z - ColdRouteZ) >= 8f && hash % 23u == 7u;
                     Add(Kind.LuminariaMorta, x, 5.5f, z, 90f, faint ? 1 : 0);
                 }
@@ -320,8 +357,18 @@ namespace Ermo
             Add(Kind.PortaFrigorifico, LockerDoor.x, 0f, LockerDoor.z, 180f);
             Add(Kind.Ilha, 105.3f, 0f, 36.6f, 0f);
             Add(Kind.Freezer, 106.2f, 0f, 41.4f, 180f);
+            // The glass-door fridge wall of the cold aisle, as in a real
+            // atacarejo. It faces the corridor, leaving the lane to door 13.
+            Add(Kind.Freezer, 101.45f, 0f, 34.6f, 180f);
+            Add(Kind.Freezer, 101.45f, 0f, 36.2f, 180f);
+            Add(Kind.Freezer, 101.45f, 0f, 37.6f, 180f);
+            Add(Kind.Freezer, 101.45f, 0f, 41.0f, 180f);
             Add(Kind.Caixa, 106.9f, 0f, 35.4f, 20f);
             Add(Kind.Caixa, 106.9f, 0.4f, 35.5f, -15f);
+            // Pantry goods inside the cold room: a bay that does not belong
+            // to this sector. They were put down on the floor anyway.
+            Add(Kind.Produto, 104.15f, 0f, 42.85f, 0f, 1);
+            Add(Kind.Produto, 104.55f, 0f, 42.9f, 0f, 3);
             Add(Kind.PlacaSetor, 102.55f, 2.7f, 39f, 180f);
             Add(Kind.Evaporador, 107.6f, 3.9f, 39f, 180f);
             AddLocker();
@@ -382,6 +429,7 @@ namespace Ermo
             switch (kind)
             {
                 case Kind.Piso: case Kind.Forro: case Kind.Luminaria:
+                case Kind.LuminariaAcesa:
                 case Kind.Bandeja: case Kind.PlacaSetor: case Kind.PlacaCorredor:
                 case Kind.LuminariaMorta: case Kind.PlacaSaida: case Kind.Seta:
                 case Kind.Placa13: case Kind.Evaporador:

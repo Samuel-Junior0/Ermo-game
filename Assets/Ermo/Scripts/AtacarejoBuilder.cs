@@ -18,6 +18,8 @@ namespace Ermo
         static readonly Color TubeGlow = new Color(.55f, .72f, .48f);
         static readonly Color ColdGlow = new Color(.30f, .52f, .95f);
         static readonly Color ExitGlow = new Color(.95f, .90f, .75f);
+        static readonly Color StoreColor = new Color(1f, .96f, .88f);
+        static readonly Color StoreGlow = new Color(1f, .95f, .82f);
         static MaterialPropertyBlock block;
 
         readonly Transform root;
@@ -56,6 +58,10 @@ namespace Ermo
                 dressing.BuildLocker();
                 yield return 0;
             }
+            // Carts, price tags, banners and the checkout details of this
+            // sector. Sparse on purpose: most of the store stays ordinary.
+            new AtacarejoDressing(root, origin, kit).BuildSector(layout);
+            yield return 0;
         }
 
         void Spawn(AtacarejoLayout.Item item)
@@ -70,6 +76,9 @@ namespace Ermo
             {
                 case AtacarejoLayout.Kind.Luminaria:
                     Lamp(go, (AtacarejoLayout.Lamp)item.Variant);
+                    break;
+                case AtacarejoLayout.Kind.LuminariaAcesa:
+                    PoweredLamp(go, item.Variant);
                     break;
                 case AtacarejoLayout.Kind.LuminariaMorta:
                     if (item.Variant == 1) Faint(go);
@@ -155,6 +164,36 @@ namespace Ermo
         {
             var light = AddLight(fixture, "Fluorescente quase morta", FaintColor, 1.6f, 7f);
             AtacarejoLights.Register(light, light.intensity, null, Color.black, AtacarejoLights.Flicker.Faint);
+        }
+
+        // Ordinary store lighting, outside the route. Variant 0 is a normal
+        // fixture, 1 a sick starter, 2 a tube burning with no ballast.
+        static void PoweredLamp(GameObject fixture, int variant)
+        {
+            var tube = fixture.GetComponentInChildren<Renderer>();
+            switch (variant)
+            {
+                case 1:
+                {
+                    var light = AddLight(fixture, "Fluorescente doente", StoreColor, 7.5f, 13f);
+                    var buzz = AtacarejoAudio.Loop3D(light.gameObject, AtacarejoSounds.Buzz, .22f, 1f, 12f);
+                    AtacarejoLights.Register(light, light.intensity, tube, StoreGlow, AtacarejoLights.Flicker.Sick, buzz);
+                    break;
+                }
+                case 2:
+                {
+                    // The tube still glows but the ballast is dead: a bright
+                    // line on the ceiling with no pool of light under it.
+                    Glow(tube, StoreGlow * .8f);
+                    break;
+                }
+                default:
+                {
+                    var light = AddLight(fixture, "Fluorescente", StoreColor, 5.5f, 14f);
+                    AtacarejoLights.Register(light, light.intensity, tube, StoreGlow, AtacarejoLights.Flicker.Gentle);
+                    break;
+                }
+            }
         }
 
         static void ExitFocus(GameObject door)

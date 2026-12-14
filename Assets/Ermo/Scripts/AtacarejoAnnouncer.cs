@@ -10,36 +10,62 @@ namespace Ermo
     {
         enum Cue { Arrival, Junction, ColdNear, ColdInside, Locker, Exit, Count }
 
-        // One line per Cue, same order.
+        // One line per Cue, same order. They start as ordinary store
+        // announcements. Nothing here knows the player is listening.
         static readonly string[] cueLines =
         {
-            "Atenção, clientes: a saída acompanha as luzes acesas.",
-            "Setor treze, câmara fria: siga a luz azul. A saída continua em frente.",
-            "Reposição na câmara treze. A porta está destrancada.",
-            "Setor treze. Ninguém chamou o senhor aqui.",
-            "Açougue fechado. Quem passa dessa porta não volta pelo mesmo corredor.",
-            "Obrigado pela preferência. Volte sempre."
+            "Bem-vindo ao Atacarejo. As ofertas do dia estão nos corredores iluminados.",
+            "Clientes com compras no setor treze, dirijam-se ao balcão de atendimento.",
+            "Setor treze: reposição de frios em andamento.",
+            "Câmara treze. Produtos refrigerados em oferta.",
+            "Funcionários, utilizem a entrada de serviço ao lado do açougue.",
+            "Atenção, clientes: a saída de clientes está temporariamente indisponível."
         };
 
         // After each trip through the SAÍDA door. The last one repeats.
         static readonly string[] loopLines =
         {
-            "Bem-vindo ao Atacarejo. A saída de clientes está temporariamente fechada.",
-            "Clientes não saem pela frente. Entrada de funcionários: setor treze, câmara fria.",
-            "Bem-vindo ao Atacarejo. Bem-vindo ao Atacarejo. Setor treze."
+            "Bem-vindo ao Atacarejo. A saída de clientes está temporariamente indisponível.",
+            "Informamos que o horário de funcionamento foi estendido. Agradecemos a preferência.",
+            "Bem-vindo ao Atacarejo. Bem-vindo ao Atacarejo. Setor treze, reposição."
         };
 
-        static readonly string[] ambientLines =
+        // The PA degrades in stages. Stage 0 is a normal store. Stage 1
+        // repeats, mixes sectors and announces products that do not exist.
+        // Stage 2 loses the end of the sentence.
+        static readonly string[][] ambientStages =
         {
-            "Caixa três chama o cliente pelo nome. Ninguém respondeu.",
-            "Promoção válida enquanto durar o corredor.",
-            "Pedimos que não corra entre as gôndolas.",
-            "Funcionário da reposição, comparecer ao setor treze.",
-            "Atenção: o horário de funcionamento foi estendido. Indefinidamente.",
-            "O mercado fecha quando a última luz apagar."
+            new[]
+            {
+                "Atenção, clientes: ofertas de hortifrúti no setor quatro.",
+                "Caixa dois, chamar o próximo cliente.",
+                "Reposição de bebidas no corredor central.",
+                "Lembramos que o estacionamento fecha em trinta minutos.",
+                "Bom dia, equipe. Iniciando o expediente.",
+                "Atenção, clientes: o cartão da loja acumula pontos em todo o mercado."
+            },
+            new[]
+            {
+                "Caixa dois, chamar o próximo cliente. Caixa dois, chamar o próximo cliente.",
+                "Reposição de leite no setor de ferramentas.",
+                "O produto anunciado está no corredor três. O corredor três não está aberto.",
+                "Atenção, clientes: o setor treze foi transferido para o setor treze.",
+                "Promoção válida para os produtos do setor treze. Os produtos do setor treze estão em falta.",
+                "Equipe de reposição, comparecer ao setor treze. Equipe de reposição.",
+                "O horário de funcionamento foi estendido. O horário de funcionamento foi estendido."
+            },
+            new[]
+            {
+                "Atenção, clientes: ...",
+                "O setor ... o setor ... o setor ...",
+                "Caixa ... caixa ... caixa ...",
+                "Agradecemos a preferência. Agradecemos a ... a ...",
+                "Treze. Treze. Treze.",
+                "Atenção, clientes. A atenção dos clientes. Os clientes."
+            }
         };
 
-        const string LostLine = "Cliente, por favor, retorne às luzes acesas.";
+        const string LostLine = "Atenção, clientes: permaneçam nas áreas iluminadas.";
         const string HintText = "As luzes acesas levam à saída.\nE  abrir portas";
         const float LostDistance = 22f;
         const float HintSeconds = 9f;
@@ -144,7 +170,20 @@ namespace Ermo
             else if (Time.time > nextAmbient && Time.time - lastLine > 30f)
             {
                 nextAmbient = Time.time + Random.Range(55f, 85f);
-                Say(ambientLines[ambientIndex++ % ambientLines.Length]);
+                var lines = ambientStages[Stage];
+                Say(lines[ambientIndex++ % lines.Length]);
+            }
+        }
+
+        // 0: ordinary store. 1: repetition and wrong sectors. 2: sentences
+        // that do not finish. Loops and time both push it along.
+        int Stage
+        {
+            get
+            {
+                if (world == null) return 0;
+                int byTime = Mathf.FloorToInt((Time.time - startedAt) / 150f);
+                return Mathf.Clamp(world.Loops + byTime, 0, ambientStages.Length - 1);
             }
         }
 
@@ -161,10 +200,10 @@ namespace Ermo
             lastLine = Time.time;
             lineStarts = Time.time + .9f;
             lineUntil = lineStarts + Mathf.Clamp(text.Length * .065f, 3.2f, 6.5f);
-            if (chime.clip != null) { chime.pitch = 1f; chime.Play(); }
+            if (chime.clip != null) { chime.pitch = 1f - Stage * .02f; chime.Play(); }
             if (voice.clip == null) return;
             voice.time = Random.Range(0f, Mathf.Max(0f, voice.clip.length - 7f) + .01f);
-            voice.pitch = Random.Range(.94f, 1.04f);
+            voice.pitch = Random.Range(.94f, 1.04f) - Stage * .03f;
             voice.PlayDelayed(1.05f);
         }
 

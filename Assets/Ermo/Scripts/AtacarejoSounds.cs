@@ -10,7 +10,7 @@ namespace Ermo
         const int Rate = 22050;
         const int TableSize = 4096;
         static float[] sine;
-        static AudioClip hum, buzz, evaporator, muzak, chime, babble, drips;
+        static AudioClip hum, buzz, evaporator, muzak, chime, babble, drips, register;
         const int ShoeVariants = 4;
         static readonly AudioClip[] shoes = new AudioClip[ShoeVariants];
 
@@ -27,6 +27,7 @@ namespace Ermo
             return shoes[i] != null ? shoes[i] : shoes[i] = MakeShoeStep(i);
         }
         public static AudioClip Drips => drips != null ? drips : drips = MakeDrips();
+        public static AudioClip Register => register != null ? register : register = MakeRegister();
 
         static float Sin(double phase)
         {
@@ -312,6 +313,29 @@ namespace Ermo
             }
             Normalize(data, .8f);
             return Clip("Atacarejo — frigorífico", data);
+        }
+
+        // Checkout scanners that keep working with no one at the register:
+        // three short beeps at uneven intervals, no voice, no footsteps.
+        static AudioClip MakeRegister()
+        {
+            int length = Rate * 8;
+            var data = new float[length];
+            var random = new System.Random(77);
+            float[] at = { 1.15f, 4.55f, 7.2f };
+            foreach (float start in at)
+            {
+                int first = Mathf.RoundToInt(start * Rate);
+                for (int i = 0; i < Rate / 8 && first + i < length; i++)
+                {
+                    float t = i / (float)Rate;
+                    float env = Mathf.Clamp01(t / .004f) * Mathf.Exp(-t * 38f);
+                    float click = (float)(random.NextDouble() - .5) * .3f * Mathf.Exp(-t * 200f);
+                    data[first + i] += (Sin(t * 1180f) * .5f + Sin(t * 2360f) * .12f + click) * env;
+                }
+            }
+            Normalize(data, .55f);
+            return Clip("Atacarejo — caixa registradora", data);
         }
 
         // One step of a hard-soled shoe on polished concrete: a sharp heel

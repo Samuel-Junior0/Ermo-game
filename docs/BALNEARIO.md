@@ -16,7 +16,7 @@
 
 `Assets/Ermo/Scenes/Balneario.unity` é o segundo cenário. **Não é um parque fechado nem uma cópia repetida do parque inicial**: o mundo é amostrado por coordenadas, com setores gerados durante a exploração e descartados à distância. Não há cerca externa, portão delimitando a fase ou borda final navegável.
 
-A passagem das caixas-d'água continua com o mesmo jogador, câmera e animação. A chegada é sempre no centro desobstruído da lagoa inicial: água a 0 m, fundo a −0,55 m e piso externo a 0,22 m.
+A passagem pela cisterna continua com o mesmo jogador, câmera e animação. A chegada é sempre no centro desobstruído da lagoa inicial: água a 0 m, fundo a −0,55 m e piso externo a 0,22 m.
 
 ## Geração e streaming
 

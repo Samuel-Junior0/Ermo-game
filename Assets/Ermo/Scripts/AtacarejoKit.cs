@@ -17,6 +17,7 @@ namespace Ermo
                 case AtacarejoLayout.Kind.Piso: return piso;
                 case AtacarejoLayout.Kind.Forro: return forro;
                 case AtacarejoLayout.Kind.Luminaria: return luminaria;
+                case AtacarejoLayout.Kind.LuminariaAcesa: return luminaria;
                 case AtacarejoLayout.Kind.Pilar: return pilar;
                 case AtacarejoLayout.Kind.Gondola: return gondola;
                 case AtacarejoLayout.Kind.Bandeja: return bandeja;

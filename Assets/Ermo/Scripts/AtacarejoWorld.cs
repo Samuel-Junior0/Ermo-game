@@ -21,10 +21,12 @@ namespace Ermo
         const int RebaseSectors = 8;
 
         // The eye clears to the fog colour: an unbuilt gap or the end of a
-        // corridor reads as dark distance, never sky, never a hole.
-        public static readonly Color Darkness = new Color(.034f, .039f, .031f, 1f);
-        public const float FogDensity = .052f;
-        static readonly Color Ambient = new Color(.05f, .056f, .048f);
+        // corridor reads as distance, never sky, never a hole. The store is
+        // meant to be readable now; the dark comes from sectors without power,
+        // not from a black room.
+        public static readonly Color Darkness = new Color(.075f, .078f, .071f, 1f);
+        public const float FogDensity = .028f;
+        static readonly Color Ambient = new Color(.105f, .11f, .102f);
         static readonly Color LoopFade = new Color(.012f, .014f, .011f);
         static readonly Color NextPhaseFade = new Color(.05f, .004f, .004f);
 
@@ -175,7 +177,8 @@ namespace Ermo
         }
 
         // Only a whisper of directional light: the ceiling would shadow it
-        // anyway. The fixtures do the real lighting.
+        // anyway. The fixtures do the real lighting, but this keeps the aisles
+        // readable between them.
         static Light CreateFillLight(Transform parent)
         {
             var go = new GameObject("Luz geral fraca");
@@ -183,8 +186,8 @@ namespace Ermo
             go.transform.rotation = Quaternion.Euler(70f, -18f, 0f);
             var light = go.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.color = new Color(.70f, .78f, .62f);
-            light.intensity = .07f;
+            light.color = new Color(.86f, .88f, .84f);
+            light.intensity = .22f;
             light.shadows = LightShadows.None;
             return light;
         }

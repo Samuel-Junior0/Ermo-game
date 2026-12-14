@@ -7,9 +7,10 @@ using UnityEditor;
 namespace Ermo
 {
     // The front screen: an old camera menu in a 4:3 frame, with the four
-    // navigable choices. "Novo jogo" starts the Sítios with a fresh run;
-    // "Carregar" resumes the last remembered seed. Options only changes the
-    // graphics preset, which is persisted in PlayerPrefs.
+    // navigable choices. "Novo jogo" starts the prologue at the station with a
+    // fresh run; "Carregar" resumes the last remembered seed directly in the
+    // Sítios. Options only changes the graphics preset, which is persisted in
+    // PlayerPrefs.
     public sealed class MainMenu : MonoBehaviour
     {
         private enum Page { Root, Options }
@@ -50,7 +51,7 @@ namespace Ermo
             if (MenuSkin.Nav(new Rect(x, y, width, height), "Novo jogo", !starting))
             {
                 GameSession.StartNewGame();
-                StartGame();
+                StartGame(PhaseDestination.PrologoScene);
             }
             y += height + gap;
 
@@ -58,7 +59,7 @@ namespace Ermo
                     !starting && GameSession.HasSave))
             {
                 GameSession.LoadGame();
-                StartGame();
+                StartGame(PhaseDestination.SitioScene);
             }
             y += height + gap;
 
@@ -72,13 +73,13 @@ namespace Ermo
             MenuSkin.Credit();
         }
 
-        private void StartGame()
+        private void StartGame(string scenePath)
         {
             if (starting) return;
             starting = true;
             PhaseTransition.Go(new PhaseDestination
             {
-                scenePath = PhaseDestination.SitioScene,
+                scenePath = scenePath,
                 useSceneSpawn = true
             }, Color.black);
         }

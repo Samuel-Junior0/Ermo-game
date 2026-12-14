@@ -1,8 +1,9 @@
 # Atacarejo
 
-Supermercado atacadista infinito, escuro, com uma única fileira de luzes acesas. Fase independente:
-a cena `Assets/Ermo/Scenes/Atacarejo.unity` monta o próprio jogador (mesma câmera Dreamcore do Sítio)
-e não depende de nenhuma outra fase.
+Supermercado atacadista infinito: a maior parte acesa como um atacarejo real, com setores inteiros
+sem energia. A fileira acesa continua marcando a SAÍDA falsa; a rota fria leva à câmara 13.
+Fase independente: a cena `Assets/Ermo/Scenes/Atacarejo.unity` monta o próprio jogador
+(mesma câmera Dreamcore do Sítio) e não depende de nenhuma outra fase.
 
 ## Jogar
 
@@ -16,6 +17,18 @@ e não depende de nenhuma outra fase.
    **frigorífico**: rastro de sangue, carcaças em trilhos, poças e respingos, luz vermelha, gotejamento.
 4. No fundo do frigorífico, a **ENTRADA DE FUNCIONÁRIOS**: "Aperte E para entrar" → próxima fase.
    É a única saída do mercado.
+
+## Identidade (reconstrução, não explicação)
+
+O mercado parece funcional. A estranheza vem de detalhes esparsos, nunca de texto explicativo:
+
+- A maior parte do galpão tem energia; alguns setores inteiros não têm. As luzes da rota continuam acesas.
+- Carrinhos abandonados em posições improváveis, caixas caídas, etiquetas de preço tortas ou sem produto.
+- Caixas registradoras seguem bipando sozinhas; faixas genéricas de oferta penduradas no teto.
+- O alto-falante começa com anúncios comuns e, com o tempo e as voltas, repete setores, anuncia produtos
+  que não existem e perde o fim das frases. Ele nunca fala com o jogador.
+- A câmara 13 é uma falha de classificação: o 13 se repete em etiquetas e identificações, e produtos de
+  outro setor aparecem na câmara fria. Não há explicação.
 
 ## Configurar (Inspector, sem código)
 
@@ -49,13 +62,13 @@ Se a cena de destino já tiver um `FirstPersonWalker`, o Atacarejo usa esse joga
 | Arquivo | Função |
 |---|---|
 | `AtacarejoBootstrap` | Entrada da fase: monta o jogador, guarda chegada e próxima fase, pausa |
-| `AtacarejoWorld` | Setores de 32 m ao redor do jogador, origem flutuante, névoa, as duas saídas |
-| `AtacarejoLayout` | Planta determinística por seed: corredores, rotas, câmara 13, frigorífico, saída |
+| `AtacarejoWorld` | Setores de 32 m ao redor do jogador, origem flutuante, névoa clara, as duas saídas |
+| `AtacarejoLayout` | Planta determinística por seed: corredores, energia por setor, rotas, câmara 13, frigorífico, saída |
 | `AtacarejoBuilder` | Instancia os prefabs de um setor e acende as luminárias |
-| `AtacarejoDressing` | Interior da câmara 13, frigorífico e vergas, feitos de primitivas |
+| `AtacarejoDressing` | Câmara 13, frigorífico, vergas e o recheio do dia a dia: carrinhos, etiquetas, faixas e caixas |
 | `AtacarejoLights` | Luzes que piscam: suave, doente, quase morta |
 | `AtacarejoAudio` | Zumbido, música, passos de sapato no concreto, portas |
-| `AtacarejoAnnouncer` | Alto-falante: falas, legenda, dica inicial |
+| `AtacarejoAnnouncer` | Alto-falante: falas, legenda, dica inicial e a degradação gradual dos anúncios |
 | `AtacarejoUse` / `AtacarejoExitDoor` / `ColdDoor` | Mira + E; saídas; porta com dobradiça |
 | `AtacarejoSounds` | Todos os sons, sintetizados em código |
 | `PixelLetters` | Letreiros em pixel 5x7 feitos de malha (não use `TextMesh`: atravessa paredes) |
@@ -70,6 +83,6 @@ Com a Unity fechada: `testar_atacarejo.bat` (ou `testar_atacarejo.bat semblender
 Caminhos diferentes: `set UNITY=...` / `set BLENDER=...` antes. Com a Unity aberta: **Ermo > Test Atacarejo Play Mode**.
 
 Etapas: modelos (Blender) → prefabs → validação da planta (rotas sem bloqueio, portas fechando os vãos,
-luzes só nas rotas) → Play Mode (acorda no vestíbulo, passos, SAÍDA devolve ao vestíbulo, câmara 13,
+luzes de rota intactas) → Play Mode (acorda no vestíbulo, passos, SAÍDA devolve ao vestíbulo, câmara 13,
 frigorífico, entrada de funcionários carrega a próxima fase). Resultado em `Logs/atacarejo-status.txt`;
 relatório e capturas em `Logs/Atacarejo/`.

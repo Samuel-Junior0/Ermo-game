@@ -7,8 +7,10 @@ namespace Ermo
     {
         private readonly List<Material> owned = new List<Material>();
         public readonly Material grass, road, plaster, roof, wood, glass, stone, door, dark, white, tank, wire, water, waterUnder, leaf;
+        public readonly WorldSettings Settings;
         public WorldPalette(Shader shader, WorldSettings settings = null)
         {
+            Settings = settings;
             grass = Make(shader, "Meadow", Color.white);
             road = Make(shader, "Dirt road", new Color(.76f, .62f, .46f));
             plaster = Make(shader, "Ivory walls", new Color(.94f, .91f, .71f));
@@ -74,6 +76,8 @@ namespace Ermo
     {
         private static GameObject houseModel;
         private static bool houseModelLoaded;
+        private static GameObject cisternModel;
+        private static bool cisternModelLoaded;
 
         public static GameObject BuildChunk(ChunkRecord record, WorldSettings settings, WorldSampler sampler,
             WorldPalette palette, Transform parent)
@@ -612,7 +616,7 @@ namespace Ermo
             {
                 case PropKind.House: House(root, false, p); break;
                 case PropKind.OpenHouse: House(root, true, p); break;
-                case PropKind.WaterTower: Tower(root, p); break;
+                case PropKind.WaterTower: Cistern(root, p); break;
                 case PropKind.Turbine: Turbine(root, p); break;
                 case PropKind.Pole: Pole(root, record.position.z, sampler, p); break;
             }
@@ -771,6 +775,107 @@ namespace Ermo
                     + root.right*1.35f - root.forward*.25f;
                 Chair(root, root.InverseTransformPoint(seat), 0f, p.wood);
             }
+            return true;
+        }
+
+        private static void Cistern(Transform root, WorldPalette p)
+        {
+            if (TryBuildCistern(root,p)) return;
+            // Keeps old saves/worlds playable if the authored model is missing.
+            Tower(root,p);
+        }
+
+        private static bool TryBuildCistern(Transform root, WorldPalette p)
+        {
+            if (!cisternModelLoaded)
+            {
+                cisternModel = Resources.Load<GameObject>("Ermo/cisterna");
+                cisternModelLoaded = true;
+            }
+            if (cisternModel == null) return false;
+
+            var instance = Object.Instantiate(cisternModel, root, false);
+            instance.name = "Cistern";
+            instance.transform.localRotation = Quaternion.identity;
+            instance.transform.localScale = Vector3.one*.30f;
+            // A cistern is mostly buried: only the concrete dome and its metal
+            // hatch sit above the meadow. This also puts the hatch at reading
+            // height without adding a ladder that the new model does not have.
+            instance.transform.localPosition = Vector3.down*.45f;
+
+            Transform body = null, lid = null;
+            foreach (var filter in instance.GetComponentsInChildren<MeshFilter>(true))
+            {
+                string nodeName = filter.gameObject.name.ToLowerInvariant();
+                if (lid == null && nodeName.Contains("tampa")) lid = filter.transform;
+                else if (body == null && nodeName.Contains("cisterna")) body = filter.transform;
+            }
+            if (body == null)
+                foreach (var filter in instance.GetComponentsInChildren<MeshFilter>(true))
+                    if (filter.transform != lid) { body = filter.transform; break; }
+            if (body == null || lid == null)
+            {
+                if (Application.isPlaying) Object.Destroy(instance); else Object.DestroyImmediate(instance);
+                return false;
+            }
+
+            foreach (var renderer in body.GetComponentsInChildren<Renderer>(true))
+                renderer.sharedMaterial = p.stone;
+            foreach (var renderer in lid.GetComponentsInChildren<Renderer>(true))
+                renderer.sharedMaterial = p.wire;
+            // The lid is solid when closed; the authored body leaves the hatch
+            // hole open, so without this collider the player would fall through
+            // a closed lid. Rotating it open exposes the real opening.
+            foreach (var filter in lid.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (filter.sharedMesh == null || filter.GetComponent<Collider>() != null) continue;
+                var lidCollider = filter.gameObject.AddComponent<MeshCollider>();
+                lidCollider.sharedMesh = filter.sharedMesh;
+            }
+
+            GameObject portal = null;
+            Material depth = null;
+            var depthShader = Resources.Load<Shader>("Ermo/Water/CisternDepth");
+            if (depthShader != null)
+            {
+                portal = Object.Instantiate(lid.gameObject,lid.parent);
+                portal.name = "Cistern depth";
+                portal.transform.localPosition = lid.localPosition;
+                portal.transform.localRotation = lid.localRotation;
+                portal.transform.localScale = lid.localScale;
+                foreach (var collider in portal.GetComponentsInChildren<Collider>(true))
+                {
+                    if (Application.isPlaying) Object.Destroy(collider); else Object.DestroyImmediate(collider);
+                }
+                depth = new Material(depthShader) { name = "Impossible cistern shaft" };
+                foreach (var renderer in portal.GetComponentsInChildren<Renderer>(true)) renderer.sharedMaterial = depth;
+                var bounds = body.GetComponent<Renderer>() != null
+                    ? body.GetComponent<Renderer>().bounds
+                    : body.GetComponentInChildren<Renderer>().bounds;
+                float radius = Mathf.Max(.6f,bounds.extents.x);
+                Vector3 opening = lid.GetComponent<Renderer>().bounds.center;
+                // The shaft is centred under the hatch, not under the whole
+                // tank: otherwise every fragment starts far off-axis and the
+                // portal shows only the near wall instead of the depth below.
+                depth.SetVector("_CenterXZ",new Vector4(opening.x,opening.z,0,0));
+                depth.SetFloat("_TopY",opening.y);
+                depth.SetFloat("_BottomY",opening.y-22f);
+                depth.SetFloat("_TopRadius",radius*.98f);
+                depth.SetFloat("_BottomRadius",radius*1.75f);
+                depth.SetFloat("_Depth",22f);
+                depth.SetFloat("_TileStart",4.5f);
+            }
+
+            foreach (var filter in body.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (filter.sharedMesh == null || filter.GetComponent<Collider>() != null) continue;
+                var collider = filter.gameObject.AddComponent<MeshCollider>();
+                collider.sharedMesh = filter.sharedMesh;
+            }
+
+            var access = root.gameObject.AddComponent<CisternAccess>();
+            var lidRenderer = lid.GetComponent<Renderer>() ?? lid.GetComponentInChildren<Renderer>();
+            access.Bind(lid,portal,depth,lidRenderer.bounds.center,p.Settings,root);
             return true;
         }
 

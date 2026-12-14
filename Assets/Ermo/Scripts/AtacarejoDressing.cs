@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Ermo
@@ -53,6 +54,199 @@ namespace Ermo
 
         static Mesh cube, cylinder, capsule, sphere;
         static Material blood, meat, fat, bone, rail, bulb, letters;
+        static Material metal, paper, handle, cardboard, display;
+        static Material banner0, banner1, banner2, banner3;
+        // Signs and banners come and go with the sectors. Cache their meshes
+        // so streaming never leaks one per rebuild.
+        static readonly Dictionary<string, Mesh> labelMeshes = new Dictionary<string, Mesh>();
+
+        static Mesh LabelMesh(string text, float pixel)
+        {
+            string key = text + "|" + pixel.ToString("0.000");
+            if (labelMeshes.TryGetValue(key, out var mesh) && mesh != null) return mesh;
+            mesh = PixelLetters.Build(text, pixel);
+            labelMeshes[key] = mesh;
+            return mesh;
+        }
+
+        // ---- Ordinary store dressing -------------------------------------
+        // Sparse on purpose. The player should read a working atacarejo first
+        // and only later notice that some things were put back wrong.
+
+        public void BuildSector(AtacarejoLayout layout)
+        {
+            if (layout == null) return;
+            var random = new System.Random(unchecked((int)WorldHash.Of(
+                "atacarejo-props/" + layout.Sector.x + "/" + layout.Sector.y)));
+            if (layout.Sector == Vector2Int.zero) BuildCheckouts();
+            BuildCarts(layout, random);
+            if (layout.Powered && random.NextDouble() < .5) BuildBanner(layout, random);
+            BuildShelfTags(layout, random);
+            BuildFloorSpill(layout, random);
+        }
+
+        // Registers that keep their displays on and beep for no one.
+        void BuildCheckouts()
+        {
+            if (cube == null) cube = Primitive(PrimitiveType.Cube);
+            metal = Paint(metal, new Color(.42f, .45f, .48f), .35f);
+            paper = Paint(paper, new Color(.92f, .90f, .84f), .1f);
+            display = Paint(display, new Color(.10f, .35f, .14f), .3f, new Color(.06f, .9f, .18f));
+            for (int i = -1; i <= 1; i++)
+            {
+                float x = i * 3.6f;
+                // Belt runs toward the counter from the customer side, ending
+                // at the register sitting on the counter top.
+                Piece("Esteira", cube, metal, new Vector3(x, .93f, -5.05f), Vector3.zero, new Vector3(.5f, .06f, 1.3f));
+                Piece("Caixa registradora", cube, metal, new Vector3(x + .45f, 1.06f, -4.55f), Vector3.zero, new Vector3(.26f, .3f, .24f));
+                Piece("Visor", cube, display, new Vector3(x + .45f, 1.16f, -4.68f), Vector3.zero, new Vector3(.16f, .07f, .02f));
+                Piece("Produto na esteira", cube, paper, new Vector3(x - .05f, 1.03f, -5.1f), new Vector3(0f, 18f, 0f), new Vector3(.26f, .14f, .18f));
+            }
+            var register = new GameObject("Caixa sem operador");
+            register.transform.SetParent(root, false);
+            register.transform.localPosition = new Vector3(0f, 1.1f, -4.5f) - origin;
+            AtacarejoAudio.Loop3D(register, AtacarejoSounds.Register, .32f, 2f, 18f);
+        }
+
+        void BuildCarts(AtacarejoLayout layout, System.Random random)
+        {
+            if (cube == null) cube = Primitive(PrimitiveType.Cube);
+            if (cylinder == null) cylinder = Primitive(PrimitiveType.Cylinder);
+            metal = Paint(metal, new Color(.55f, .58f, .61f), .4f);
+            handle = Paint(handle, new Color(.55f, .07f, .06f), .3f);
+            if (layout.Sector == Vector2Int.zero)
+            {
+                BuildCart(-5.2f, -9.5f, 28f);
+                return;
+            }
+            if (random.NextDouble() > .55) return;
+            if (!FindPropSpot(layout, random, 1.4f, out float x, out float z)) return;
+            // Mostly left where a cart would be, sometimes turned into a shelf.
+            float yaw = random.NextDouble() < .35
+                ? 90f + random.Next(3) * 90f
+                : (float)random.NextDouble() * 360f;
+            BuildCart(x, z, yaw);
+        }
+
+        void BuildCart(float x, float z, float yaw)
+        {
+            var cart = new GameObject("Carrinho abandonado");
+            cart.transform.SetParent(root, false);
+            cart.transform.localPosition = new Vector3(x, 0f, z) - origin;
+            cart.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            Part(cart, cube, metal, new Vector3(0f, .62f, .02f), Vector3.zero, new Vector3(.52f, .34f, .78f));
+            Part(cart, cube, metal, new Vector3(0f, .28f, .02f), Vector3.zero, new Vector3(.46f, .04f, .68f));
+            for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+            {
+                Part(cart, cube, metal, new Vector3(sx * .22f, .28f, sz * .3f), Vector3.zero, new Vector3(.035f, .42f, .035f));
+                Part(cart, cylinder, metal, new Vector3(sx * .22f, .04f, sz * .3f), new Vector3(0f, 0f, 90f), new Vector3(.12f, .04f, .12f));
+            }
+            Part(cart, cube, handle, new Vector3(0f, .98f, .42f), Vector3.zero, new Vector3(.5f, .035f, .035f));
+            Part(cart, cube, handle, new Vector3(-.25f, .98f, .36f), new Vector3(-25f, 0f, 0f), new Vector3(.03f, .3f, .03f));
+            Part(cart, cube, handle, new Vector3(.25f, .98f, .36f), new Vector3(-25f, 0f, 0f), new Vector3(.03f, .3f, .03f));
+            var box = cart.AddComponent<BoxCollider>();
+            box.center = new Vector3(0f, .55f, 0f);
+            box.size = new Vector3(.6f, 1.1f, .85f);
+        }
+
+        // A commercial banner over the end of an aisle, near the cross aisle.
+        // Reads from both sides.
+        void BuildBanner(AtacarejoLayout layout, System.Random random)
+        {
+            if (cube == null) cube = Primitive(PrimitiveType.Cube);
+            string[] words = { "OFERTA", "ECONOMIA", "CESTA", "CARNE", "SETOR" };
+            string text = words[random.Next(words.Length)];
+            switch (layout.Theme)
+            {
+                case 0: banner0 = Paint(banner0, new Color(.78f, .10f, .06f), .2f); break;
+                case 1: banner1 = Paint(banner1, new Color(.08f, .22f, .45f), .2f); break;
+                case 2: banner2 = Paint(banner2, new Color(.85f, .55f, .05f), .2f); break;
+                default: banner3 = Paint(banner3, new Color(.10f, .34f, .20f), .2f); break;
+            }
+            Material board = layout.Theme == 0 ? banner0 : layout.Theme == 1 ? banner1 : layout.Theme == 2 ? banner2 : banner3;
+            // Near the cross aisle, between two pillars, high enough to walk under.
+            float x = layout.Sector.x * AtacarejoLayout.SectorSize + (random.Next(2) == 0 ? 2.8f : 10.8f);
+            float z = layout.Sector.y * AtacarejoLayout.SectorSize + (random.Next(2) == 0 ? -5.5f : 5.5f);
+            const float width = 3.1f;
+            int columns = PixelLetters.Columns(text);
+            float pixel = (width - .25f) / columns;
+            float height = (PixelLetters.Rows + .8f) * pixel + .18f;
+            Piece("Faixa " + text, cube, board, new Vector3(x, 3.45f, z), Vector3.zero, new Vector3(width, height, .03f));
+            // Two thin cables from the board to the ceiling, so the banner is
+            // hung, not floating.
+            float top = 3.45f + height * .5f;
+            for (int side = -1; side <= 1; side += 2)
+                Piece("Cabo da faixa", cube, metal,
+                    new Vector3(x + side * (width * .5f - .08f), (top + 5.5f) * .5f, z), Vector3.zero,
+                    new Vector3(.015f, 5.5f - top, .015f));
+            letters = Paint(letters, new Color(.96f, .95f, .90f), .2f, new Color(.9f, .88f, .82f));
+            var front = Piece("Letreiro", LabelMesh(text, pixel), letters, new Vector3(x, 3.45f, z - .022f), Vector3.zero, Vector3.one);
+            front.name = "Letreiro " + text;
+            var backside = Piece("Letreiro verso", LabelMesh(text, pixel), letters, new Vector3(x, 3.45f, z + .022f), new Vector3(0f, 180f, 0f), Vector3.one);
+            backside.name = "Letreiro verso " + text;
+        }
+
+        // Price tags on shelf edges. One in four bays, sometimes crooked.
+        void BuildShelfTags(AtacarejoLayout layout, System.Random random)
+        {
+            if (cube == null) cube = Primitive(PrimitiveType.Cube);
+            paper = Paint(paper, new Color(.92f, .90f, .84f), .1f);
+            foreach (var item in layout.Items)
+            {
+                if (item.Kind != AtacarejoLayout.Kind.Gondola) continue;
+                if (random.NextDouble() > .26) continue;
+                Vector3 front = Rotate(item.World.x, item.World.z, item.Yaw, .62f, (float)random.NextDouble() * 1.2f - .6f);
+                Piece("Etiqueta", cube, paper, new Vector3(front.x, .47f + random.Next(3) * .6f, front.z),
+                    new Vector3(0f, item.Yaw + (float)(random.NextDouble() - .5) * 8f, (float)(random.NextDouble() - .5) * 6f),
+                    new Vector3(.02f, .05f, .13f));
+            }
+        }
+
+        void BuildFloorSpill(AtacarejoLayout layout, System.Random random)
+        {
+            if (random.NextDouble() > .32) return;
+            if (!FindPropSpot(layout, random, 1.1f, out float x, out float z)) return;
+            if (cube == null) cube = Primitive(PrimitiveType.Cube);
+            cardboard = Paint(cardboard, new Color(.68f, .52f, .36f), .1f);
+            Piece("Caixa caída", cube, cardboard, new Vector3(x, .12f, z),
+                new Vector3(0f, (float)random.NextDouble() * 180f, 8f), new Vector3(.3f, .24f, .22f));
+        }
+
+        bool FindPropSpot(AtacarejoLayout layout, System.Random random, float clearance, out float x, out float z)
+        {
+            Vector3 sectorOrigin = AtacarejoLayout.SectorOrigin(layout.Sector);
+            for (int attempt = 0; attempt < 14; attempt++)
+            {
+                x = sectorOrigin.x + (float)(random.NextDouble() * 26.0 - 13.0);
+                z = sectorOrigin.z + (float)(random.NextDouble() * 26.0 - 13.0);
+                var point = new Vector2(x, z);
+                if (OnRoute(point)) continue;
+                if (AtacarejoLayout.ColdRoom.Contains(point) || AtacarejoLayout.Locker.Contains(point)) continue;
+                if (layout.Clearance(point) < clearance) continue;
+                return true;
+            }
+            x = z = 0f;
+            return false;
+        }
+
+        // Keep carts and loose boxes off the walks the phase depends on.
+        static bool OnRoute(Vector2 p)
+        {
+            if (Mathf.Abs(p.x - AtacarejoLayout.PathX) < 3f && p.y > -13f && p.y < 64f) return true;
+            if (Mathf.Abs(p.y - AtacarejoLayout.ColdRouteZ) < 3f) return true;
+            if (Mathf.Abs(p.x - AtacarejoLayout.ColdAisleX) < 3f && p.y > 29f && p.y < 45f) return true;
+            if (p.x > AtacarejoLayout.Locker.xMin - 2f && p.x < AtacarejoLayout.NextDoor.x + 2f &&
+                p.y > 33f && p.y < 45f) return true;
+            return Vector2.Distance(p, new Vector2(AtacarejoLayout.Spawn.x, AtacarejoLayout.Spawn.z)) < 4f;
+        }
+
+        static Vector3 Rotate(float x, float z, float yaw, float localX, float localZ)
+        {
+            float rad = yaw * Mathf.Deg2Rad;
+            float c = Mathf.Cos(rad), s = Mathf.Sin(rad);
+            return new Vector3(x + localX * c + localZ * s, 0f, z - localX * s + localZ * c);
+        }
 
         static Mesh Primitive(PrimitiveType type)
         {
@@ -168,7 +362,7 @@ namespace Ermo
             float height = (lines * PixelLetters.Rows + (lines - 1) * 2f) * pixel + .1f;
             Piece("Placa " + text, cube, Paint(null, back, .2f), layout, new Vector3(0f, 90f, 0f), new Vector3(width, height, .02f));
             letters = Paint(letters, new Color(.93f, .91f, .86f), .2f, new Color(.95f, .93f, .88f));
-            var label = Piece("Letreiro", PixelLetters.Build(text, pixel), letters, layout + new Vector3(-.012f, 0f, 0f),
+            var label = Piece("Letreiro", LabelMesh(text, pixel), letters, layout + new Vector3(-.012f, 0f, 0f),
                 new Vector3(0f, 90f, 0f), Vector3.one);
             label.name = "Letreiro " + text.Replace('\n', ' ');
         }

@@ -23,7 +23,7 @@ Esta é a **Etapa 3**: corredores, cruzamentos e os blocos de 8 × 8 m entre ele
 
 O jogador nasce no meio de um corredor, olhando para o fundo. A abertura tem o mesmo "acordar" de duas câmeras do resto do projeto: o olho sobe de 1,12 m para 1,65 m enquanto o olhar endireita.
 
-Em Play, as teclas **1–4** pulam para sítios, balneário, atacarejo e escola (atalho de desenvolvimento, disponível em todas as fases).
+Em Play, as teclas **1–6** pulam para sítios, balneário, atacarejo, escola, rodoviária e shopping (atalho de desenvolvimento, disponível em todas as fases).
 
 ## A planta
 

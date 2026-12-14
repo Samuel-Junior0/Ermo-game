@@ -24,6 +24,11 @@ namespace Ermo
         private bool waterLoadStarted;
         private WaterTowerAccess ladder, candidate;
         private PoolLadderAccess poolLadder, poolCandidate;
+        private CisternAccess cisternCandidate;
+        private bool cisternApproach;
+        private Vector3 cisternApproachStart;
+        private float cisternApproachPitch;
+        private AudioLowPassFilter breezeFilter;
         private PassageState stateAfterClimb = PassageState.Exploring;
         private float climbHeight, elapsed, entryPitch, sourceYaw;
         private Vector3 entryPosition, deepPosition, destinationDeep;
@@ -44,6 +49,9 @@ namespace Ermo
             walker = player; sourceEnvironment = source; worldSettings = settings;
             sourceScene = source != null ? source.scene : default;
             Effects = gameObject.AddComponent<WaterImmersionEffects>(); Effects.Initialize(settings);
+            var rural = player.GetComponent<RuralAudio>();
+            if (rural != null && rural.Breeze != null)
+                breezeFilter = rural.Breeze.GetComponent<AudioLowPassFilter>();
             previousHead = player.View.transform.position;
             previousWaterPosition = player.transform.position;
             // The Balneário is no longer preloaded with the Sítios. It is only
@@ -83,6 +91,8 @@ namespace Ermo
                 waterCadence.Reset();
                 return;
             }
+            foreach (var access in CisternAccess.Live) access.Tick(Time.deltaTime,walker);
+            TickCisternAmbience();
             if (State == PassageState.Climbing) { TickLadder(); return; }
             if (State == PassageState.Diving || State == PassageState.Emerging) { TickCrossing(); return; }
             if (State == PassageState.WaterWorld)
@@ -102,6 +112,23 @@ namespace Ermo
             }
             poolCandidate = null;
             candidate = null;
+            cisternCandidate = null;
+            foreach (var access in CisternAccess.Live)
+                if (access.NearHatch(walker.transform.position)) { cisternCandidate = access; break; }
+            if (cisternCandidate != null && GameInput.InteractPressed())
+            {
+                if (!cisternCandidate.IsOpen) cisternCandidate.Open();
+                else BeginCisternDive(cisternCandidate);
+                return;
+            }
+            if (cisternCandidate != null && (cisternCandidate.IsOpen || cisternCandidate.IsOpening) && walker.VerticalSpeed < -.5f)
+            {
+                Vector3 head = walker.View.transform.position-cisternCandidate.OpeningCenter;
+                if (head.y < .45f && head.y > -1.5f && new Vector2(head.x,head.z).magnitude < .8f)
+                {
+                    BeginCisternDive(cisternCandidate); return;
+                }
+            }
             foreach (var tower in WaterTowerAccess.Live)
             {
                 if (tower.NearLadder(walker.transform.position)) candidate = tower;
@@ -329,11 +356,57 @@ namespace Ermo
             return true;
         }
 
+        public bool BeginCisternDive(CisternAccess access)
+        {
+            if (State != PassageState.Exploring || access == null || !(access.IsOpen || access.IsOpening) || !walker.BeginTraversal(true)) return false;
+            EnsureWaterLoaded();
+            ladder = null; candidate = null; cisternCandidate = null;
+            State = PassageState.Diving; elapsed = 0; cisternApproach = true;
+            cisternApproachStart = walker.transform.position;
+            cisternApproachPitch = walker.LookPitch;
+            entryPosition = access.EntryPoint;
+            // Positive pitch looks down in this walker; the dive starts by
+            // looking straight into the impossible shaft.
+            entryPitch = 58f;
+            deepPosition = access.DeepPoint;
+            Vector3 facing = access.OpeningCenter-walker.transform.position; facing.y = 0;
+            if (facing.sqrMagnitude > .01f)
+                sourceYaw = Quaternion.LookRotation(facing).eulerAngles.y;
+            else sourceYaw = walker.transform.eulerAngles.y;
+            walker.transform.rotation = Quaternion.Euler(0,sourceYaw,0);
+            return true;
+        }
+
+        private void TickCisternAmbience()
+        {
+            if (breezeFilter == null) return;
+            float closeness = 0f;
+            if (State == PassageState.Exploring)
+                foreach (var access in CisternAccess.Live)
+                    closeness = Mathf.Max(closeness,access.Closeness(walker.View.transform.position));
+            // The breeze already runs through a 4.2 kHz low-pass; the cistern
+            // only takes its highs away in the last few metres around it.
+            float target = Mathf.Lerp(4200f,600f,closeness*closeness);
+            breezeFilter.cutoffFrequency = Mathf.MoveTowards(breezeFilter.cutoffFrequency,target,Time.deltaTime*6000f);
+        }
+
         private void TickCrossing()
         {
             elapsed += Time.deltaTime;
             if (State == PassageState.Diving)
             {
+                if (cisternApproach)
+                {
+                    float approach = Mathf.Clamp01(elapsed/.72f), blend = approach*approach*(3-2*approach);
+                    walker.SetTraversalPose(Vector3.Lerp(cisternApproachStart,entryPosition,blend),
+                        Mathf.Lerp(cisternApproachPitch,entryPitch,blend),0);
+                    if (approach >= 1f)
+                    {
+                        cisternApproach = false; elapsed = 0;
+                        Immersion = .85f; Effects.Enter();
+                    }
+                    return;
+                }
                 float t = Mathf.Clamp01(elapsed/1.2f), ease = t*t*(3-2*t);
                 Immersion = Mathf.Lerp(.85f,1,Mathf.SmoothStep(0,1,t));
                 // First half is an ordinary fall through water; over the second
@@ -389,11 +462,13 @@ namespace Ermo
         private void OnGUI()
         {
             if (walker == null || walker.MenuOpen ||
-                (candidate == null && poolCandidate == null && State != PassageState.Climbing)) return;
+                (candidate == null && poolCandidate == null && cisternCandidate == null && State != PassageState.Climbing)) return;
             if (prompt == null) prompt = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
             string text = State == PassageState.Climbing
                 ? (poolLadder != null ? "E / W — subir degrau • S — descer • Espaço — soltar" : "W / S subir e descer • E soltar • Espaço saltar")
-                : poolCandidate != null ? "E — subir pela escada da piscina" : "E — usar escada";
+                : cisternCandidate != null
+                    ? $"[{GameInput.InteractPrompt}] "+(cisternCandidate.IsOpen ? "descer na cisterna" : "abrir tampa da cisterna")
+                    : poolCandidate != null ? "E — subir pela escada da piscina" : "E — usar escada";
             GUI.Box(new Rect((Screen.width-430)*.5f,Screen.height*.78f,430,36),text,prompt);
         }
     }

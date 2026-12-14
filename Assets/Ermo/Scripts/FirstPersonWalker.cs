@@ -15,7 +15,7 @@ namespace Ermo
         public Transform ViewOrientation { get; private set; }
         public HandheldCameraMotion Handheld { get; private set; }
         public Vector2 LookDeltaDegrees { get; private set; }
-        public bool WakingUp => Time.unscaledTime-wakeStartedAt < WakeDuration;
+        public bool WakingUp => Time.unscaledTime-wakeStartedAt < wakeDuration;
         public bool Grounded => controller != null && controller.isGrounded;
         public bool IsRunning { get; private set; }
         public bool TraversalActive { get; private set; }
@@ -30,7 +30,9 @@ namespace Ermo
         private float yaw, pitch, fallSpeed;
         private float smoothedSpeed;
         private float wakeStartedAt;
-        private const float WakeDuration = 2.2f;
+        private int suppressJumpFrame = -1;
+        private float wakeDuration = 2.2f;
+        private bool lyingWake;
         public void Initialize(WorldSettings worldSettings)
         {
             settings = worldSettings;
@@ -51,6 +53,8 @@ namespace Ermo
             phaseHotkeys.Initialize(this);
             yaw = 0; pitch = 30;
             InputLocked = false;
+            lyingWake = false;
+            wakeDuration = 2.2f;
             wakeStartedAt = Time.unscaledTime;
             ViewOrientation.localPosition = Vector3.up * 1.12f;
             ViewOrientation.localRotation = Quaternion.Euler(pitch, 0, 0);
@@ -74,14 +78,34 @@ namespace Ermo
         {
             if (settings == null) return;
             LookDeltaDegrees = Vector2.zero;
-            float wakeProgress = Mathf.Clamp01((Time.unscaledTime - wakeStartedAt) / WakeDuration);
+            float wakeProgress = Mathf.Clamp01((Time.unscaledTime - wakeStartedAt) / wakeDuration);
             float wakeEase = wakeProgress * wakeProgress * (3f - 2f * wakeProgress);
             if (wakeProgress < 1f)
             {
-                pitch = Mathf.Lerp(30f, -3f, wakeEase);
-                ViewOrientation.localPosition = Vector3.up * Mathf.Lerp(1.12f, 1.65f, wakeEase);
-                ViewOrientation.localRotation = Quaternion.Euler(pitch, 0, 0);
+                if (lyingWake)
+                {
+                    // Waking up on the ground after the prologue: the eye rises
+                    // from the grass while the horizon slowly levels out.
+                    pitch = Mathf.Lerp(14f, -3f, wakeEase);
+                    ViewOrientation.localPosition = Vector3.up * Mathf.Lerp(.32f, 1.65f, wakeEase);
+                    float wakeRoll = Mathf.Lerp(82f, 0f, wakeEase);
+                    ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, wakeRoll);
+                }
+                else
+                {
+                    pitch = Mathf.Lerp(30f, -3f, wakeEase);
+                    ViewOrientation.localPosition = Vector3.up * Mathf.Lerp(1.12f, 1.65f, wakeEase);
+                    ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+                }
                 return;
+            }
+            if (lyingWake)
+            {
+                lyingWake = false;
+                pitch = -3f;
+                yaw = transform.eulerAngles.y;
+                ViewOrientation.localPosition = Vector3.up * 1.65f;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, 0f);
             }
 
             var keyboard = Keyboard.current; var mouse = Mouse.current;
@@ -102,10 +126,14 @@ namespace Ermo
             float targetSpeed = input.magnitude * (running ? 6.2f : 3.3f);
             smoothedSpeed = Mathf.MoveTowards(smoothedSpeed, targetSpeed, Time.deltaTime * 12);
             Vector3 movement = (transform.right * input.x + transform.forward * input.y).normalized * smoothedSpeed;
-            if (keyboard.spaceKey.wasPressedThisFrame) TryJump();
+            if (keyboard.spaceKey.wasPressedThisFrame && Time.frameCount != suppressJumpFrame) TryJump();
             MoveCharacter(movement,Time.deltaTime);
             View.fieldOfView = Mathf.Lerp(View.fieldOfView, settings.fieldOfView + (running && !ReducedMotion ? 5.5f : 0), 1 - Mathf.Exp(-Time.deltaTime * 2));
         }
+
+        // Menus that close on the same key as the jump (Space) must not make the
+        // player jump on the closing frame.
+        public void SuppressJumpThisFrame() => suppressJumpFrame = Time.frameCount;
 
         public bool TryJump()
         {
@@ -147,6 +175,25 @@ namespace Ermo
             if (TraversalActive && controller.enabled) controller.Move(displacement);
         }
 
+        // Development teleport: keeps the same controller/rig, cancels any fall
+        // and leaves the player looking along the supplied yaw.
+        public void Teleport(Vector3 position, float yawDegrees)
+        {
+            bool collision = controller != null && controller.enabled;
+            if (controller != null) controller.enabled = false;
+            yaw = yawDegrees; pitch = -3f;
+            transform.position = position;
+            transform.rotation = Quaternion.Euler(0, yaw, 0);
+            if (ViewOrientation != null)
+            {
+                ViewOrientation.localPosition = Vector3.up*1.65f;
+                ViewOrientation.localRotation = Quaternion.Euler(pitch,0,0);
+            }
+            if (controller != null) controller.enabled = collision;
+            fallSpeed = 0; smoothedSpeed = 0; IsRunning = false;
+            Physics.SyncTransforms();
+        }
+
         public void SetTraversalPose(Vector3 position, float lookPitch, float roll)
         {
             bool collision = controller.enabled; controller.enabled = false;
@@ -169,6 +216,23 @@ namespace Ermo
             fallSpeed = jump ? Mathf.Sqrt(2*Gravity*jumpHeight) : -2;
             ViewOrientation.localPosition = Vector3.up*1.65f;
             ViewOrientation.localRotation = Quaternion.Euler(pitch,0,0);
+        }
+
+        // The Sítios arrival after the prologue: the player wakes lying in the
+        // grass, eye low and rolled, then stands up over a few seconds.
+        public void BeginLyingWake()
+        {
+            lyingWake = true;
+            wakeDuration = 3.6f;
+            wakeStartedAt = Time.unscaledTime;
+            yaw = Random.Range(0f, 360f);
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            pitch = 14f;
+            fallSpeed = 0f;
+            smoothedSpeed = 0f;
+            if (ViewOrientation == null) return;
+            ViewOrientation.localPosition = Vector3.up * .32f;
+            ViewOrientation.localRotation = Quaternion.Euler(pitch, 0f, 82f);
         }
 
         private void OnApplicationFocus(bool focus)
